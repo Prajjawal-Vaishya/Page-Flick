@@ -1,0 +1,3678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Page Flick — School Desk Daily Game</title>
+  <style>
+    /* =========================================================================
+       DESIGN TOKENS & NOSTALGIC SCHOOL-DESK THEME
+       Zero external font/asset dependencies so it runs cleanly under Devvit CSP
+       ========================================================================= */
+    :root {
+      --desk-dark: #4e311d;
+      --desk-mid: #6b4428;
+      --desk-warm: #875936;
+      --paper-cream: #fbf7ee;
+      --paper-aged: #f0e6d2;
+      --paper-edge: #d7c7aa;
+      --ink-dark: #2b2620;
+      --ink-muted: #65594c;
+      --ink-red: #b9382c;
+      --ink-blue: #27589c;
+      --ink-green: #2d7a4f;
+      --gold-accent: #c98a1f;
+      --chalk-white: #f7f3ea;
+      --shadow-soft: 0 12px 32px rgba(34, 19, 9, 0.32);
+      --shadow-card: 0 18px 46px rgba(26, 14, 6, 0.44);
+      --font-serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--ink-dark);
+      background:
+        repeating-linear-gradient(
+          90deg,
+          rgba(255, 232, 196, 0.025) 0px,
+          rgba(255, 232, 196, 0.025) 2px,
+          transparent 2px,
+          transparent 18px
+        ),
+        radial-gradient(circle at 50% 30%, #8a5c38 0%, #643f24 62%, #442916 100%);
+    }
+
+    /* Main viewport shell */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 8px 10px 10px;
+      gap: 8px;
+      position: relative;
+    }
+
+    /* =========================================================================
+       SLIM TOP IN-GAME HUD
+       ========================================================================= */
+    .hud-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: rgba(251, 247, 238, 0.94);
+      border: 1.5px solid #cbb796;
+      border-radius: 14px;
+      box-shadow: 0 4px 14px rgba(34, 19, 9, 0.24);
+      flex-shrink: 0;
+      min-height: 52px;
+      transition: opacity 0.25s ease;
+    }
+
+    .hud-bar.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .player-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      background: rgba(235, 224, 203, 0.55);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+      min-width: 0;
+    }
+
+    .player-pill.active-turn {
+      background: #fffdf7;
+      border-color: var(--gold-accent);
+      box-shadow: 0 0 0 3px rgba(201, 138, 31, 0.22);
+      transform: translateY(-1px);
+    }
+
+    .cutter-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      border: 1.5px solid rgba(43, 38, 32, 0.45);
+      box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.45);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .cutter-dot::after {
+      content: "";
+      position: absolute;
+      inset: 3px 5px;
+      background: linear-gradient(180deg, #e7ecef, #9ba6ad);
+      border-radius: 1px;
+    }
+
+    .player-meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.1;
+      min-width: 0;
+    }
+
+    .player-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-dark);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 118px;
+    }
+
+    .player-turn-tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--gold-accent);
+      height: 12px;
+    }
+
+    .player-score {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--ink-dark);
+      min-width: 24px;
+      text-align: right;
+    }
+
+    .hud-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .page-badge {
+      font-family: var(--font-serif);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink-dark);
+      background: #efe5d1;
+      border: 1px solid #d2bf9f;
+      padding: 3px 12px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .breeze-dots {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 10px;
+    }
+
+    .breeze-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #d8ccb8;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .breeze-dot.filled {
+      background: var(--ink-red);
+      transform: scale(1.15);
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1.5px solid #cdb998;
+      background: #f8f2e4;
+      color: var(--ink-dark);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+      padding: 0;
+    }
+
+    .icon-btn:hover {
+      background: #efe3cb;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* =========================================================================
+       CANVAS PLAY STAGE
+       ========================================================================= */
+    .stage-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      width: 100%;
+    }
+
+    #gameCanvas {
+      display: block;
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft), inset 0 0 0 1px rgba(255, 240, 210, 0.14);
+      touch-action: none;
+      cursor: grab;
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    #gameCanvas.is-dragging {
+      cursor: grabbing;
+    }
+
+    #gameCanvas.is-locked {
+      cursor: default;
+    }
+
+    /* Floating subtle turn / event pill over canvas top */
+    .turn-banner {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: rgba(43, 38, 32, 0.9);
+      color: #fbf7ee;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(251, 247, 238, 0.25);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      white-space: nowrap;
+      z-index: 5;
+    }
+
+    .turn-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* =========================================================================
+       MODAL OVERLAYS (START SCREEN & END CARD)
+       ========================================================================= */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(34, 19, 9, 0.45);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      z-index: 20;
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .notebook-card {
+      width: 100%;
+      max-width: 440px;
+      max-height: 94dvh;
+      overflow-y: auto;
+      background: var(--paper-cream);
+      border: 2px solid #c9b592;
+      border-radius: 18px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-card);
+      position: relative;
+      /* Subtle vintage notebook margin & ruled lines accent */
+      background-image:
+        linear-gradient(90deg, transparent 22px, rgba(185, 56, 44, 0.14) 22px, rgba(185, 56, 44, 0.14) 23.5px, transparent 23.5px),
+        repeating-linear-gradient(0deg, transparent 0px, transparent 27px, rgba(92, 123, 153, 0.08) 27px, rgba(92, 123, 153, 0.08) 28px);
+    }
+
+    .edition-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--ink-blue);
+      background: rgba(39, 88, 156, 0.1);
+      border: 1px solid rgba(39, 88, 156, 0.25);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .title-heading {
+      font-family: var(--font-serif);
+      font-size: clamp(28px, 5vw, 36px);
+      font-weight: 800;
+      margin: 0;
+      color: var(--ink-dark);
+      letter-spacing: -0.02em;
+      line-height: 1.05;
+    }
+
+    .title-sub {
+      margin: 8px 0 16px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--ink-muted);
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Sharpener Color Picker */
+    .color-picker-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .color-choice {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 6px;
+      border-radius: 12px;
+      border: 2px solid #dcd0ba;
+      background: rgba(255, 253, 248, 0.85);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .color-choice:hover {
+      transform: translateY(-1px);
+      border-color: #b7a280;
+    }
+
+    .color-choice.selected {
+      border-color: var(--ink-dark);
+      background: #fffdf7;
+      box-shadow: 0 4px 12px rgba(43, 38, 32, 0.14);
+    }
+
+    .mini-cutter-preview {
+      width: 36px;
+      height: 22px;
+      border-radius: 5px;
+      border: 1.5px solid rgba(43, 38, 32, 0.55);
+      position: relative;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18), inset 0 2px 3px rgba(255, 255, 255, 0.4);
+    }
+
+    .mini-cutter-preview::before {
+      content: "";
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 8px;
+      right: 12px;
+      background: linear-gradient(180deg, #eff3f5, #9aa5ac);
+      border: 1px solid rgba(43, 38, 32, 0.4);
+      border-radius: 1.5px;
+    }
+
+    .mini-cutter-preview::after {
+      content: "";
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #4e565c;
+      top: 50%;
+      right: 5px;
+      transform: translateY(-50%);
+    }
+
+    .color-name {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-dark);
+    }
+
+    /* Tactile Buttons */
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .tactile-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+
+    .tactile-btn:active {
+      transform: translateY(2px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #cf4c3d 0%, #b3372a 100%);
+      color: #fffdf8;
+      border-color: #8f281d;
+      box-shadow: 0 4px 0 #822319, 0 8px 16px rgba(130, 35, 25, 0.25);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.05);
+    }
+
+    .btn-primary:active {
+      box-shadow: 0 2px 0 #822319, 0 4px 8px rgba(130, 35, 25, 0.22);
+    }
+
+    .btn-secondary {
+      background: linear-gradient(180deg, #f6efe0 0%, #e9dcc2 100%);
+      color: var(--ink-dark);
+      border-color: #bca682;
+      box-shadow: 0 4px 0 #b19870;
+    }
+
+    .btn-secondary:hover {
+      background: linear-gradient(180deg, #fbf6ea 0%, #efe3cc 100%);
+    }
+
+    .btn-secondary:active {
+      box-shadow: 0 2px 0 #b19870;
+    }
+
+    .btn-share {
+      background: linear-gradient(180deg, #2e66b8 0%, #235096 100%);
+      color: #fffdf8;
+      border-color: #1a3d74;
+      box-shadow: 0 4px 0 #163463, 0 8px 14px rgba(26, 61, 116, 0.24);
+    }
+
+    .btn-share:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-share:active {
+      box-shadow: 0 2px 0 #163463;
+    }
+
+    .btn-subtext {
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0.88;
+      margin-left: 2px;
+    }
+
+    .streak-foot {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px dashed #d3c2a6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .streak-foot strong {
+      color: var(--ink-dark);
+    }
+
+    /* =========================================================================
+       END-STATE RESULT CARD
+       ========================================================================= */
+    .result-header {
+      text-align: center;
+      margin-bottom: 14px;
+    }
+
+    .rank-stamp {
+      display: inline-block;
+      font-family: var(--font-serif);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-red);
+      border: 2px solid var(--ink-red);
+      padding: 3px 10px;
+      border-radius: 6px;
+      transform: rotate(-2deg);
+      margin-bottom: 8px;
+      background: rgba(185, 56, 44, 0.06);
+    }
+
+    .result-headline {
+      font-family: var(--font-serif);
+      font-size: 25px;
+      font-weight: 800;
+      margin: 0;
+      color: var(--ink-dark);
+    }
+
+    .result-sub {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .scoreboard-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 10px;
+      background: rgba(238, 228, 208, 0.65);
+      border: 1.5px solid #d5c3a4;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .score-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 2px;
+    }
+
+    .score-col-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      max-width: 130px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .score-col-val {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      font-weight: 800;
+      color: var(--ink-dark);
+      line-height: 1.05;
+    }
+
+    .score-col-detail {
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .vs-badge {
+      font-family: var(--font-serif);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink-muted);
+      background: var(--paper-cream);
+      border: 1px solid #d2bf9f;
+      padding: 4px 8px;
+      border-radius: 999px;
+    }
+
+    .page-strip-box {
+      margin-bottom: 16px;
+    }
+
+    .page-strip {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .page-cell {
+      aspect-ratio: 1;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1.5px solid rgba(43, 38, 32, 0.16);
+      color: #fff;
+    }
+
+    .cell-direct { background: #2d7a4f; }
+    .cell-edge   { background: #d49424; }
+    .cell-opp    { background: #3b6ea8; }
+    .cell-breeze { background: #b5a792; color: #3c342b; }
+
+    .strip-legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 7px;
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .legend-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    /* Toast notification (replaces alert) */
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #2b2620;
+      color: #fbf7ee;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 40;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Compact Mobile Tweaks */
+    @media (max-width: 600px) {
+      .app-shell {
+        padding: 6px;
+        gap: 6px;
+      }
+      .hud-bar {
+        padding: 5px 7px;
+        gap: 5px;
+        min-height: 48px;
+      }
+      .player-pill {
+        padding: 4px 7px;
+        gap: 6px;
+      }
+      .player-name {
+        max-width: 78px;
+        font-size: 11px;
+      }
+      .player-score {
+        font-size: 17px;
+      }
+      .page-badge {
+        font-size: 12px;
+        padding: 2px 8px;
+      }
+      .icon-btn {
+        width: 30px;
+        height: 30px;
+      }
+      .notebook-card {
+        padding: 16px 16px;
+      }
+      .btn-row {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SLIM IN-GAME HUD -->
+    <header id="hudBar" class="hud-bar is-hidden" aria-label="Game status">
+      <div id="p1Pill" class="player-pill active-turn">
+        <span id="p1ColorDot" class="cutter-dot"></span>
+        <div class="player-meta">
+          <span id="p1NameLabel" class="player-name">You</span>
+          <span id="p1TurnTag" class="player-turn-tag">Your Turn</span>
+        </div>
+        <span id="p1ScoreLabel" class="player-score">0</span>
+      </div>
+
+      <div class="hud-center">
+        <div id="pageBadge" class="page-badge">Page 1 / 10</div>
+        <div id="breezeDots" class="breeze-dots" title="Consecutive misses on this page (4 flips page)">
+          <span class="breeze-dot"></span>
+          <span class="breeze-dot"></span>
+          <span class="breeze-dot"></span>
+          <span class="breeze-dot"></span>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+        <div id="p2Pill" class="player-pill">
+          <span id="p2ScoreLabel" class="player-score">0</span>
+          <div class="player-meta" style="text-align:right;">
+            <span id="p2NameLabel" class="player-name">u/Benchmate</span>
+            <span id="p2TurnTag" class="player-turn-tag"></span>
+          </div>
+          <span id="p2ColorDot" class="cutter-dot"></span>
+        </div>
+
+        <div class="hud-actions">
+          <button id="soundToggleBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+            <svg id="soundOnIcon" viewBox="0 0 24 24">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="soundOffIcon" viewBox="0 0 24 24" style="display:none;">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <button id="homeBtn" class="icon-btn" type="button" title="Back to Desk Cover" aria-label="Back to Menu">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 10.5L12 3l9 7.5"></path>
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- RESPONSIVE CANVAS STAGE -->
+    <main class="stage-wrap" id="stageWrap">
+      <div id="turnBanner" class="turn-banner" aria-live="polite">Your Turn — Flick onto the diagram</div>
+      <canvas id="gameCanvas" aria-label="Page Flick school desk and textbook"></canvas>
+    </main>
+
+    <!-- COMPACT START SCREEN OVERLAY -->
+    <section id="startOverlay" class="overlay" aria-label="Start Menu">
+      <div class="notebook-card">
+        <div id="editionPill" class="edition-pill">Loading Edition...</div>
+        <h1 class="title-heading">Page Flick</h1>
+        <p class="title-sub">
+          Flick your sharpener onto the textbook illustrations to score and flip the page. Miss, and your benchmate takes over.
+        </p>
+
+        <div class="section-label">
+          <span>Choose Your Sharpener</span>
+          <span id="dailyOpponentHint" style="font-weight:600;text-transform:none;"></span>
+        </div>
+        <div id="colorPickerRow" class="color-picker-row"></div>
+
+        <div class="btn-stack">
+          <button id="startDuelBtn" class="tactile-btn btn-primary" type="button">
+            <span>Daily Benchmate Duel</span>
+            <span class="btn-subtext">• Async 2P</span>
+          </button>
+          <button id="startPassPlayBtn" class="tactile-btn btn-secondary" type="button">
+            <span>Pass &amp; Play (2P)</span>
+            <span class="btn-subtext">• Same Device</span>
+          </button>
+        </div>
+
+        <div class="streak-foot">
+          <span>Daily Streak: <strong id="streakCountText">0 days</strong></span>
+          <span>10 Pages • Direct Hit +2 / Edge +1</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- END-STATE RESULT CARD OVERLAY -->
+    <section id="endOverlay" class="overlay hidden" aria-label="Match Results">
+      <div class="notebook-card">
+        <div class="result-header">
+          <div id="resultRankStamp" class="rank-stamp">Class Monitor</div>
+          <h2 id="resultHeadline" class="result-headline">Match Complete!</h2>
+          <p id="resultSub" class="result-sub">Science Textbook • 10 Pages Completed</p>
+        </div>
+
+        <div class="scoreboard-grid">
+          <div class="score-col">
+            <span id="endP1Name" class="score-col-name">You</span>
+            <span id="endP1Score" class="score-col-val">0</span>
+            <span id="endP1Detail" class="score-col-detail">0 direct • 0 edge</span>
+          </div>
+          <span class="vs-badge">VS</span>
+          <div class="score-col">
+            <span id="endP2Name" class="score-col-name">u/Benchmate</span>
+            <span id="endP2Score" class="score-col-val">0</span>
+            <span id="endP2Detail" class="score-col-detail">0 direct • 0 edge</span>
+          </div>
+        </div>
+
+        <div class="page-strip-box">
+          <div class="section-label" style="margin-bottom:4px;">
+            <span>10-Page Scorecard</span>
+            <span id="endStreakLabel" style="text-transform:none;font-weight:700;color:var(--ink-green);"></span>
+          </div>
+          <div id="resultPageStrip" class="page-strip"></div>
+          <div class="strip-legend">
+            <span class="legend-item"><span class="legend-swatch cell-direct"></span>Direct (+2)</span>
+            <span class="legend-item"><span class="legend-swatch cell-edge"></span>Edge (+1)</span>
+            <span class="legend-item"><span class="legend-swatch cell-opp"></span><span id="oppLegendText">Benchmate</span></span>
+            <span class="legend-item"><span class="legend-swatch cell-breeze"></span>Breeze</span>
+          </div>
+        </div>
+
+        <div class="btn-stack">
+          <button id="copyScoreBtn" class="tactile-btn btn-share" type="button">
+            <span>Copy Reddit Comment Scorecard</span>
+          </button>
+          <div class="btn-row">
+            <button id="rematchBtn" class="tactile-btn btn-primary" type="button">Rematch</button>
+            <button id="switchModeBtn" class="tactile-btn btn-secondary" type="button">Try Pass &amp; Play</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite">Copied!</div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =======================================================================
+         1. CONSTANTS & LOGICAL COORDINATE SYSTEM
+         Logical canvas is 860x600 so physics and ghost replays are 100%
+         resolution-independent across desktop and mobile devices.
+         ======================================================================= */
+      const LOGICAL_W = 860;
+      const LOGICAL_H = 600;
+      const FIXED_DT = 1 / 60;
+
+      // Open textbook geometry on the wooden school desk
+      const BOOK = {
+        x: 78,
+        y: 34,
+        w: 704,
+        h: 416,
+        spineX: 430, // BOOK.x + BOOK.w / 2
+        leftPageX: 78,
+        rightPageX: 430,
+        pageW: 352
+      };
+
+      // Bottom wooden launch area where players pull back and flick
+      const LAUNCH = {
+        y: 522,
+        minX: BOOK.x + 36,
+        maxX: BOOK.x + BOOK.w - 36,
+        zoneTop: 454,
+        maxPull: 128,
+        minPull: 16,
+        powerScale: 0.148 // Calibrated so full pull easily clears top margin
+      };
+
+      // Sharpener physical dimensions
+      const CUTTER_SIZE = {
+        w: 38,
+        h: 24,
+        hitRadius: 15.5
+      };
+
+      // Selectable vintage plastic sharpener colors
+      const SHARPENER_COLORS = [
+        { id: "red", name: "Crimson", main: "#d14338", light: "#ea685d", dark: "#962921", ink: "#b9382c" },
+        { id: "blue", name: "Cobalt", main: "#2c64b5", light: "#5389d8", dark: "#1d447f", ink: "#27589c" },
+        { id: "yellow", name: "Mustard", main: "#d89a23", light: "#f1be51", dark: "#9e6b10", ink: "#b67811" },
+        { id: "mint", name: "Mint", main: "#369476", light: "#5cc1a0", dark: "#226650", ink: "#28765c" }
+      ];
+
+      /* =======================================================================
+         2. DETERMINISTIC PRNG (SEEDED BY UTC YYYY-MM-DD)
+         Ensures every Redditor plays the exact same 10-page Daily Textbook.
+         ======================================================================= */
+      function hashString(str) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function next() {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function getUTCDateInfo() {
+        const now = new Date();
+        const year = now.getUTCFullYear();
+        const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+        const day = String(now.getUTCDate()).padStart(2, "0");
+        const isoDate = `${year}-${month}-${day}`;
+        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const shortDate = `${monthNames[now.getUTCMonth()]} ${now.getUTCDate()}`;
+        const fullDate = `${shortDate}, ${year}`;
+        const epoch = Date.UTC(2026, 0, 1);
+        const todayUTC = Date.UTC(year, now.getUTCMonth(), now.getUTCDate());
+        const editionNumber = Math.max(1, Math.floor((todayUTC - epoch) / 86400000) + 1);
+        const weekday = now.getUTCDay();
+        return { isoDate, shortDate, fullDate, editionNumber, weekday };
+      }
+
+      /* =======================================================================
+         3. DEVVIT DAILY SERVICE (CLEAN BOUNDARY FOR REDDIT REDIS /API/ HOOKS)
+         Currently deterministic offline + safe localStorage streak tracking.
+         Swap the async methods below with fetch('/api/...') on Devvit Web.
+         ======================================================================= */
+      const DevvitDailyService = (() => {
+        const SUBJECTS = [
+          { name: "Science Textbook", header: "CHAPTER 4 • NATURAL SCIENCES" },
+          { name: "Physics Textbook", header: "CHAPTER 2 • LIGHT & MOTION" },
+          { name: "Geography Textbook", header: "CHAPTER 7 • EARTH & MAPS" },
+          { name: "Biology Textbook", header: "CHAPTER 5 • LIVING WORLD" },
+          { name: "Astronomy Textbook", header: "CHAPTER 9 • SOLAR SYSTEM" },
+          { name: "Chemistry Textbook", header: "CHAPTER 3 • LAB & MATTER" },
+          { name: "Geometry Textbook", header: "CHAPTER 6 • SHAPES & SPACE" }
+        ];
+
+        const BENCHMATES = [
+          { username: "u/Backbench_Rohan", title: "Backbench Sharpshooter", skill: 0.56 },
+          { username: "u/FrontRow_Maya", title: "Notebook Perfectionist", skill: 0.62 },
+          { username: "u/ChalkDust_Arjun", title: "Lab Period Legend", skill: 0.54 },
+          { username: "u/MarginDoodle_Zoya", title: "Geometry Ace", skill: 0.59 },
+          { username: "u/BellRinger_Kabir", title: "Recess Champion", skill: 0.52 },
+          { username: "u/InkBlot_Ananya", title: "Class Monitor", skill: 0.60 }
+        ];
+
+        const DIAGRAMS_CATALOG = [
+          { id: "volcano", label: "Fig. 1 — Stratovolcano", marginNote: "imp. for exam!" },
+          { id: "saturn", label: "Fig. 2 — Ringed Planet", marginNote: "ice & rock rings" },
+          { id: "microscope", label: "Fig. 3 — Optical Microscope", marginNote: "adjust focus knob" },
+          { id: "flask", label: "Fig. 4 — Conical Flask", marginNote: "titration lab" },
+          { id: "frog", label: "Fig. 5 — Amphibian Study", marginNote: "ch. 5 biology" },
+          { id: "leaf", label: "Fig. 6 — Leaf Venation", marginNote: "reticulate veins" },
+          { id: "atom", label: "Fig. 7 — Bohr Atom Model", marginNote: "valence shell!" },
+          { id: "prism", label: "Fig. 8 — Light Dispersion", marginNote: "VIBGYOR beam" },
+          { id: "amoeba", label: "Fig. 9 — Amoeba under Lens", marginNote: "pseudopodia" },
+          { id: "compass", label: "Fig. 10 — Compass Rose", marginNote: "magnetic north" },
+          { id: "rocket", label: "Fig. 11 — Two-Stage Rocket", marginNote: "escape velocity" },
+          { id: "pyramid", label: "Fig. 12 — Square Pyramid", marginNote: "V = 1/3 b²h" }
+        ];
+
+        function safeStorageGet(key) {
+          try {
+            return window.localStorage.getItem(key);
+          } catch (_) {
+            return null;
+          }
+        }
+
+        function safeStorageSet(key, val) {
+          try {
+            window.localStorage.setItem(key, val);
+          } catch (_) {
+            // Gracefully ignore in strict sandboxed iframes
+          }
+        }
+
+        function getStreakData() {
+          const raw = safeStorageGet("pageflick_streak_v1");
+          if (!raw) return { streak: 0, lastDay: null, bestScore: 0 };
+          try {
+            return JSON.parse(raw);
+          } catch (_) {
+            return { streak: 0, lastDay: null, bestScore: 0 };
+          }
+        }
+
+        function recordDailyCompletion(isoDate, score) {
+          // DEVVIT HOOK: await fetch('/api/daily/complete', { method: 'POST', body: JSON.stringify({ isoDate, score }) });
+          const data = getStreakData();
+          if (data.lastDay !== isoDate) {
+            // Check if yesterday UTC matches for streak continuity
+            const todayMs = Date.parse(isoDate + "T00:00:00Z");
+            const prevMs = data.lastDay ? Date.parse(data.lastDay + "T00:00:00Z") : 0;
+            const diffDays = prevMs ? Math.round((todayMs - prevMs) / 86400000) : 99;
+            data.streak = diffDays === 1 ? data.streak + 1 : 1;
+            data.lastDay = isoDate;
+          }
+          data.bestScore = Math.max(data.bestScore || 0, score);
+          safeStorageSet("pageflick_streak_v1", JSON.stringify(data));
+          return data;
+        }
+
+        function generateDailyTextbook() {
+          // DEVVIT HOOK: replace with await fetch('/api/daily/textbook') to pull server-stored Redis seed + community marks
+          const dateInfo = getUTCDateInfo();
+          const rng = mulberry32(hashString(`pageflick-daily-${dateInfo.isoDate}`));
+          const subject = SUBJECTS[dateInfo.weekday % SUBJECTS.length];
+          const benchmate = BENCHMATES[Math.floor(rng() * BENCHMATES.length)];
+
+          // Shuffle catalog deterministically so each day uses a fresh order
+          const pool = [...DIAGRAMS_CATALOG];
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+
+          const pages = [];
+          let poolCursor = 0;
+          const nextDiagram = () => {
+            const item = pool[poolCursor % pool.length];
+            poolCursor++;
+            return item;
+          };
+
+          for (let p = 0; p < 10; p++) {
+            const pageLeftNum = 10 + p * 2;
+            const pageRightNum = pageLeftNum + 1;
+            const diagrams = [];
+            const obstacles = [];
+
+            // Progressive difficulty curve from Page 1 (generous) to Page 10 (tight & guarded)
+            const chooseSide = () => (rng() < 0.5 ? "left" : "right");
+            const placeRectOnSide = (side, w, h, yMin, yMax, edgeBias = 0) => {
+              const padOuter = 24;
+              const padSpine = 28;
+              let minX, maxX;
+              if (side === "left") {
+                minX = BOOK.leftPageX + padOuter;
+                maxX = BOOK.spineX - padSpine - w;
+              } else {
+                minX = BOOK.spineX + padSpine;
+                maxX = BOOK.x + BOOK.w - padOuter - w;
+              }
+              let rx;
+              if (edgeBias > 0) {
+                // Bias toward corners/margins for later pages
+                rx = side === "left"
+                  ? minX + rng() * (maxX - minX) * 0.42
+                  : maxX - rng() * (maxX - minX) * 0.42;
+              } else {
+                rx = minX + rng() * Math.max(10, maxX - minX);
+              }
+              const ry = yMin + rng() * Math.max(8, yMax - yMin - h);
+              return { x: Math.round(rx), y: Math.round(ry), w, h };
+            };
+
+            if (p === 0) {
+              // Page 1: Generous inviting centerpiece on right or left page for instant joy
+              const side = chooseSide();
+              const d = nextDiagram();
+              const box = placeRectOnSide(side, 168, 128, BOOK.y + 125, BOOK.y + 335, 0);
+              diagrams.push({ ...d, ...box, side });
+            } else if (p <= 2) {
+              // Pages 2-3: Comfortable single medium diagram
+              const side = p % 2 === 0 ? "left" : "right";
+              const d = nextDiagram();
+              const box = placeRectOnSide(side, 146 - p * 5, 114 - p * 3, BOOK.y + 92, BOOK.y + 345, 0);
+              diagrams.push({ ...d, ...box, side });
+            } else if (p === 3 || p === 4) {
+              // Pages 4-5: Tighter diagram, eraser obstacle introduced on Page 5
+              const side = chooseSide();
+              const d = nextDiagram();
+              const box = placeRectOnSide(side, 122, 98, BOOK.y + 72, BOOK.y + 315, 0.3);
+              diagrams.push({ ...d, ...box, side });
+              if (p === 4) {
+                obstacles.push(makeEraserNear(box, side, rng));
+              }
+            } else if (p === 5 || p === 6) {
+              // Pages 6-7: Dual smaller diagrams across both pages (strategic choice!)
+              const d1 = nextDiagram();
+              const d2 = nextDiagram();
+              const box1 = placeRectOnSide("left", 104, 84, BOOK.y + 68, BOOK.y + 250, 0.5);
+              const box2 = placeRectOnSide("right", 104, 84, BOOK.y + 165, BOOK.y + 355, 0.5);
+              diagrams.push({ ...d1, ...box1, side: "left" });
+              diagrams.push({ ...d2, ...box2, side: "right" });
+              if (p === 6) {
+                obstacles.push(makeEraserNear(box2, "right", rng));
+              }
+            } else if (p === 7 || p === 8) {
+              // Pages 8-9: Margin/upper corner targets guarded by rubber eraser
+              const side = p === 7 ? "left" : "right";
+              const d = nextDiagram();
+              const box = placeRectOnSide(side, 94, 78, BOOK.y + 56, BOOK.y + 230, 0.85);
+              diagrams.push({ ...d, ...box, side });
+              obstacles.push(makeEraserNear(box, side, rng));
+            } else {
+              // Page 10 Finale: Crisp dual challenge with center/guard eraser
+              const d1 = nextDiagram();
+              const d2 = nextDiagram();
+              const box1 = placeRectOnSide("left", 86, 72, BOOK.y + 58, BOOK.y + 195, 0.9);
+              const box2 = placeRectOnSide("right", 86, 72, BOOK.y + 58, BOOK.y + 205, 0.9);
+              diagrams.push({ ...d1, ...box1, side: "left" });
+              diagrams.push({ ...d2, ...box2, side: "right" });
+              obstacles.push(makeEraserNear(box1, "left", rng));
+              obstacles.push(makeEraserNear(box2, "right", rng));
+            }
+
+            // Faint "Classroom Pencil Marks" from earlier classmates on Reddit today
+            const classroomMarks = [];
+            const markCount = 8 + Math.floor(rng() * 7);
+            for (let m = 0; m < markCount; m++) {
+              const target = diagrams[m % diagrams.length];
+              const cx = target.x + target.w / 2;
+              const cy = target.y + target.h / 2;
+              const spreadX = target.w * 0.95;
+              const spreadY = target.h * 0.95;
+              const mx = clamp(cx + (rng() - 0.5) * 2 * spreadX, BOOK.x + 18, BOOK.x + BOOK.w - 18);
+              const my = clamp(cy + (rng() - 0.5) * 2 * spreadY, BOOK.y + 38, BOOK.y + BOOK.h - 24);
+              classroomMarks.push({
+                x: mx,
+                y: my,
+                hit: mx >= target.x && mx <= target.x + target.w && my >= target.y && my <= target.y + target.h,
+                r: 2 + rng() * 1.4
+              });
+            }
+
+            // Precompute faux textbook paragraph lines that neatly wrap around illustrations
+            const textLines = buildFauxTextLines(diagrams, rng);
+
+            pages.push({
+              index: p,
+              pageLeftNum,
+              pageRightNum,
+              diagrams,
+              obstacles,
+              classroomMarks,
+              textLines,
+              marginNote: diagrams[0].marginNote
+            });
+          }
+
+          return {
+            dateInfo,
+            subject,
+            benchmate,
+            pages,
+            seedHash: hashString(`benchmate-shots-${dateInfo.isoDate}`)
+          };
+        }
+
+        function makeEraserNear(box, side, rng) {
+          // Place a small classic pink-and-blue rubber eraser guarding the approach path below the diagram
+          const ew = 52;
+          const eh = 24;
+          const offset = (rng() - 0.5) * 48;
+          let ex = box.x + box.w / 2 - ew / 2 + offset;
+          const minX = side === "left" ? BOOK.leftPageX + 24 : BOOK.spineX + 26;
+          const maxX = side === "left" ? BOOK.spineX - 26 - ew : BOOK.x + BOOK.w - 24 - ew;
+          ex = clamp(ex, minX, maxX);
+          const ey = clamp(box.y + box.h + 36 + rng() * 24, BOOK.y + 120, BOOK.y + BOOK.h - 54);
+          return { x: Math.round(ex), y: Math.round(ey), w: ew, h: eh, angle: (rng() - 0.5) * 0.28 };
+        }
+
+        function buildFauxTextLines(diagrams, rng) {
+          const lines = [];
+          const pad = 12;
+          const makeColumn = (colX, colW) => {
+            let y = BOOK.y + 52;
+            const maxY = BOOK.y + BOOK.h - 32;
+            let paraCount = 0;
+            while (y < maxY) {
+              // Skip line if it overlaps any diagram box (including caption area)
+              let segStart = colX;
+              let segEnd = colX + colW - (paraCount === 3 ? 45 + rng() * 60 : rng() * 14);
+              let blocked = false;
+
+              for (const d of diagrams) {
+                const dyTop = d.y - pad;
+                const dyBot = d.y + d.h + 22;
+                if (y >= dyTop && y <= dyBot) {
+                  const dxL = d.x - pad;
+                  const dxR = d.x + d.w + pad;
+                  if (dxL <= segStart && dxR >= segEnd) {
+                    blocked = true;
+                  } else if (dxL > segStart + 42 && dxL < segEnd) {
+                    segEnd = dxL - 4;
+                  } else if (dxR < segEnd - 42 && dxR > segStart) {
+                    segStart = dxR + 4;
+                  } else if (dxL < segEnd && dxR > segStart) {
+                    blocked = true;
+                  }
+                }
+              }
+
+              if (!blocked && segEnd - segStart > 34) {
+                lines.push({ x: segStart, y, w: segEnd - segStart, isHeading: paraCount === 0 && rng() < 0.3 });
+              }
+
+              paraCount++;
+              if (paraCount >= 4) {
+                paraCount = 0;
+                y += 18;
+              } else {
+                y += 11;
+              }
+            }
+          };
+
+          makeColumn(BOOK.leftPageX + 24, BOOK.pageW - 52);
+          makeColumn(BOOK.rightPageX + 28, BOOK.pageW - 52);
+          return lines;
+        }
+
+        function computeRank(score) {
+          if (score >= 14) return "School Topper";
+          if (score >= 10) return "Class Monitor";
+          if (score >= 6) return "Front Bencher";
+          return "Backbencher";
+        }
+
+        function buildShareableComment({ textbook, mode, p1Score, p2Score, p2Name, rank, pageOutcomes }) {
+          const squares = pageOutcomes
+            .map((o) => {
+              if (o === "direct") return "🟩";
+              if (o === "edge") return "🟨";
+              if (o === "opp") return "🟦";
+              return "⬜";
+            })
+            .join(" ");
+          const vsLine = mode === "duel"
+            ? `Score: ${p1Score} vs ${p2Score} (${p2Name}) | Rank: ${rank}`
+            : `Pass & Play: P1 ${p1Score} vs P2 ${p2Score} | Rank: ${rank}`;
+          return [
+            `📖 Page Flick — ${textbook.subject.name} (${textbook.dateInfo.shortDate})`,
+            vsLine,
+            `📄 ${squares}`
+          ].join("\n");
+        }
+
+        return {
+          generateDailyTextbook,
+          getStreakData,
+          recordDailyCompletion,
+          computeRank,
+          buildShareableComment
+        };
+      })();
+
+      /* =======================================================================
+         4. PURE WEB AUDIO API SOUND ENGINE (ZERO EXTERNAL FILES)
+         Synthesizes plastic slide, paper flip, ink stamp chime, thud, rubber
+         bounce, and classic metallic school bell.
+         ======================================================================= */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+          this.noiseBuffer = null;
+        }
+
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            this.ctx = new AudioCtx();
+            this.noiseBuffer = this._createNoiseBuffer();
+          }
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        _createNoiseBuffer() {
+          const sampleRate = this.ctx.sampleRate;
+          const buffer = this.ctx.createBuffer(1, sampleRate * 1.2, sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < data.length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          return buffer;
+        }
+
+        setMuted(muted) {
+          this.muted = muted;
+        }
+
+        playSlide(powerNorm = 0.6) {
+          if (this.muted || !this.ctx || !this.noiseBuffer) return;
+          const now = this.ctx.currentTime;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.frequency.setValueAtTime(650 + powerNorm * 700, now);
+          filter.frequency.exponentialRampToValueAtTime(220, now + 0.24 + powerNorm * 0.2);
+          filter.Q.value = 1.6;
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.11 + powerNorm * 0.08, now + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + powerNorm * 0.22);
+
+          src.connect(filter).connect(gain).connect(this.ctx.destination);
+          src.start(now);
+          src.stop(now + 0.55);
+
+          // Tiny plastic flick click
+          const click = this.ctx.createOscillator();
+          const clickGain = this.ctx.createGain();
+          click.type = "triangle";
+          click.frequency.setValueAtTime(520, now);
+          click.frequency.exponentialRampToValueAtTime(160, now + 0.045);
+          clickGain.gain.setValueAtTime(0.14, now);
+          clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          click.connect(clickGain).connect(this.ctx.destination);
+          click.start(now);
+          click.stop(now + 0.06);
+        }
+
+        playPageFlip() {
+          if (this.muted || !this.ctx || !this.noiseBuffer) return;
+          const now = this.ctx.currentTime;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.frequency.setValueAtTime(1200, now);
+          filter.frequency.exponentialRampToValueAtTime(2800, now + 0.14);
+          filter.frequency.exponentialRampToValueAtTime(750, now + 0.36);
+          filter.Q.value = 1.1;
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.15, now + 0.06);
+          gain.gain.linearRampToValueAtTime(0.09, now + 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.39);
+
+          src.connect(filter).connect(gain).connect(this.ctx.destination);
+          src.start(now);
+          src.stop(now + 0.42);
+        }
+
+        playHit(isDirect) {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+
+          // Ink stamp soft pop
+          const pop = this.ctx.createOscillator();
+          const popGain = this.ctx.createGain();
+          pop.type = "sine";
+          pop.frequency.setValueAtTime(190, now);
+          pop.frequency.exponentialRampToValueAtTime(70, now + 0.07);
+          popGain.gain.setValueAtTime(0.18, now);
+          popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          pop.connect(popGain).connect(this.ctx.destination);
+          pop.start(now);
+          pop.stop(now + 0.09);
+
+          // Warm melodic chime (2 notes for Edge, bright 3-note chord arpeggio for Direct Hit)
+          const notes = isDirect ? [587.33, 739.99, 880.0] : [523.25, 659.25];
+          notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "sine";
+            const t = now + idx * 0.065;
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.13, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+            osc.connect(g).connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.36);
+          });
+        }
+
+        playMiss() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(145, now);
+          osc.frequency.exponentialRampToValueAtTime(62, now + 0.14);
+          g.gain.setValueAtTime(0.16, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.connect(g).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        }
+
+        playBounce() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(210, now);
+          osc.frequency.exponentialRampToValueAtTime(360, now + 0.05);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.12);
+          g.gain.setValueAtTime(0.16, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.connect(g).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        }
+
+        playSchoolBell() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          // Classic bronze school bell strikes (3 rapid nostalgic rings)
+          const partials = [740, 1495, 2210, 2980];
+          [0, 0.24, 0.48].forEach((offset, strikeIdx) => {
+            partials.forEach((freq, pIdx) => {
+              const osc = this.ctx.createOscillator();
+              const g = this.ctx.createGain();
+              osc.type = "sine";
+              const t = now + offset;
+              osc.frequency.setValueAtTime(freq, t);
+              const amp = (0.11 / (pIdx + 1)) * (strikeIdx === 2 ? 1.15 : 0.9);
+              const decay = strikeIdx === 2 ? 1.15 : 0.42;
+              g.gain.setValueAtTime(0.001, t);
+              g.gain.linearRampToValueAtTime(amp, t + 0.01);
+              g.gain.exponentialRampToValueAtTime(0.0008, t + decay);
+              osc.connect(g).connect(this.ctx.destination);
+              osc.start(t);
+              osc.stop(t + decay + 0.05);
+            });
+          });
+        }
+      }
+
+      /* =======================================================================
+         5. VINTAGE TEXTBOOK VECTOR ILLUSTRATION RENDERER (12 CUSTOM DIAGRAMS)
+         Dark ink outlines (#2B2620) + muted watercolor textbook fills.
+         ======================================================================= */
+      function drawIllustration(ctx, diag) {
+        const { x, y, w, h, id, label } = diag;
+        ctx.save();
+
+        // Vintage printed diagram frame & soft paper tint
+        ctx.fillStyle = "rgba(241, 232, 212, 0.65)";
+        ctx.strokeStyle = "#5c5043";
+        ctx.lineWidth = 1.25;
+        roundRectPath(ctx, x, y, w, h, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle inner double hairline like classic textbooks
+        ctx.strokeStyle = "rgba(92, 80, 67, 0.35)";
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
+
+        // Clip artwork inside diagram bounds
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 4, y + 4, w - 8, h - 8);
+        ctx.clip();
+
+        // Normalize into a 100x80 art space centered inside (x, y, w, h)
+        const scale = Math.min((w - 14) / 100, (h - 14) / 80);
+        const cx = x + w / 2;
+        const cy = y + h / 2;
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+
+        const INK = "#2b2620";
+        const OCHRE = "#d9a441";
+        const SAGE = "#7e9f7e";
+        const TERRA = "#c9684e";
+        const SLATE = "#5c7b99";
+        const ROSE = "#c4848a";
+        const CREAM = "#f6eedc";
+
+        ctx.strokeStyle = INK;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 1.9;
+
+        switch (id) {
+          case "volcano": {
+            // Smoke plume
+            ctx.fillStyle = "rgba(182, 175, 165, 0.55)";
+            ctx.beginPath();
+            ctx.arc(-6, -24, 9, 0, Math.PI * 2);
+            ctx.arc(6, -27, 11, 0, Math.PI * 2);
+            ctx.arc(17, -23, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Mountain cone
+            ctx.fillStyle = "#b58b67";
+            ctx.beginPath();
+            ctx.moveTo(-40, 30);
+            ctx.lineTo(-10, -14);
+            ctx.lineTo(10, -14);
+            ctx.lineTo(40, 30);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Magma chamber & vent
+            ctx.fillStyle = TERRA;
+            ctx.beginPath();
+            ctx.moveTo(-4, -14);
+            ctx.lineTo(-6, 16);
+            ctx.quadraticCurveTo(-18, 22, -16, 30);
+            ctx.lineTo(16, 30);
+            ctx.quadraticCurveTo(18, 22, 6, 16);
+            ctx.lineTo(4, -14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Lava splash at crater
+            ctx.fillStyle = OCHRE;
+            ctx.beginPath();
+            ctx.moveTo(-11, -14);
+            ctx.quadraticCurveTo(0, -24, 11, -14);
+            ctx.quadraticCurveTo(5, -7, 0, -11);
+            ctx.quadraticCurveTo(-6, -6, -11, -14);
+            ctx.fill();
+            ctx.stroke();
+            break;
+          }
+
+          case "saturn": {
+            ctx.rotate(-0.34);
+            // Back ring arc
+            ctx.strokeStyle = SLATE;
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 42, 12, 0, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 44, 13.5, 0, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            // Planet body
+            ctx.fillStyle = OCHRE;
+            ctx.beginPath();
+            ctx.arc(0, 0, 21, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Equatorial bands
+            ctx.strokeStyle = "rgba(43, 38, 32, 0.45)";
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.moveTo(-19, -5);
+            ctx.quadraticCurveTo(0, -1, 19, -5);
+            ctx.moveTo(-19, 6);
+            ctx.quadraticCurveTo(0, 10, 19, 6);
+            ctx.stroke();
+            // Front ring arc
+            ctx.strokeStyle = CREAM;
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 42, 12, 0, 0, Math.PI);
+            ctx.stroke();
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 1.7;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 44.5, 13.8, 0, 0, Math.PI);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 38, 10, 0, 0.08, Math.PI - 0.08);
+            ctx.stroke();
+            // Tiny stars
+            ctx.fillStyle = INK;
+            [[-34, -22], [35, -18], [29, 22]].forEach(([sx, sy]) => {
+              ctx.beginPath();
+              ctx.arc(sx, sy, 1.5, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            break;
+          }
+
+          case "microscope": {
+            // Base
+            ctx.fillStyle = SLATE;
+            roundRectPath(ctx, -26, 22, 52, 9, 4);
+            ctx.fill();
+            ctx.stroke();
+            // Curved arm
+            ctx.strokeStyle = SLATE;
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.arc(8, 2, 22, -Math.PI * 0.55, Math.PI * 0.45);
+            ctx.stroke();
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(8, 2, 25.5, -Math.PI * 0.55, Math.PI * 0.45);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(8, 2, 18.5, -Math.PI * 0.55, Math.PI * 0.45);
+            ctx.stroke();
+            // Stage plate
+            ctx.fillStyle = INK;
+            ctx.fillRect(-24, 6, 30, 4);
+            // Optical tube
+            ctx.save();
+            ctx.translate(-6, -12);
+            ctx.rotate(0.32);
+            ctx.fillStyle = OCHRE;
+            ctx.fillRect(-6, -22, 12, 30);
+            ctx.strokeRect(-6, -22, 12, 30);
+            // Eyepiece
+            ctx.fillStyle = INK;
+            ctx.fillRect(-8, -26, 16, 5);
+            ctx.restore();
+            // Focus knob
+            ctx.fillStyle = CREAM;
+            ctx.beginPath();
+            ctx.arc(24, -4, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            break;
+          }
+
+          case "flask": {
+            // Conical glass outline
+            ctx.fillStyle = "rgba(230, 240, 244, 0.65)";
+            ctx.beginPath();
+            ctx.moveTo(-9, -30);
+            ctx.lineTo(-9, -12);
+            ctx.lineTo(-30, 26);
+            ctx.quadraticCurveTo(-32, 31, -24, 31);
+            ctx.lineTo(24, 31);
+            ctx.quadraticCurveTo(32, 31, 30, 26);
+            ctx.lineTo(9, -12);
+            ctx.lineTo(9, -30);
+            ctx.closePath();
+            ctx.fill();
+            // Green reagent liquid
+            ctx.fillStyle = SAGE;
+            ctx.beginPath();
+            ctx.moveTo(-19, 6);
+            ctx.lineTo(-30, 26);
+            ctx.quadraticCurveTo(-32, 31, -24, 31);
+            ctx.lineTo(24, 31);
+            ctx.quadraticCurveTo(32, 31, 30, 26);
+            ctx.lineTo(19, 6);
+            ctx.quadraticCurveTo(0, 10, -19, 6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Re-stroke glass flask contour cleanly
+            ctx.beginPath();
+            ctx.moveTo(-12, -30);
+            ctx.lineTo(12, -30);
+            ctx.moveTo(-9, -30);
+            ctx.lineTo(-9, -12);
+            ctx.lineTo(-30, 26);
+            ctx.quadraticCurveTo(-32, 31, -24, 31);
+            ctx.lineTo(24, 31);
+            ctx.quadraticCurveTo(32, 31, 30, 26);
+            ctx.lineTo(9, -12);
+            ctx.lineTo(9, -30);
+            ctx.stroke();
+            // Measurement ticks & bubbles
+            ctx.lineWidth = 1.3;
+            [-2, 12, 20].forEach((ty) => {
+              ctx.beginPath();
+              ctx.moveTo(-5, ty);
+              ctx.lineTo(3, ty);
+              ctx.stroke();
+            });
+            ctx.fillStyle = CREAM;
+            [[-6, 18, 3], [5, 14, 2.5], [1, -4, 3.2]].forEach(([bx, by, br]) => {
+              ctx.beginPath();
+              ctx.arc(bx, by, br, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            break;
+          }
+
+          case "frog": {
+            // Hind legs
+            ctx.fillStyle = SAGE;
+            [-1, 1].forEach((dir) => {
+              ctx.beginPath();
+              ctx.ellipse(dir * 22, 16, 12, 8, dir * 0.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              // Front legs
+              ctx.beginPath();
+              ctx.ellipse(dir * 20, -8, 9, 5, -dir * 0.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            // Torso
+            ctx.fillStyle = "#8eb086";
+            ctx.beginPath();
+            ctx.ellipse(0, 3, 18, 24, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Eyes
+            [-9, 9].forEach((ex) => {
+              ctx.fillStyle = OCHRE;
+              ctx.beginPath();
+              ctx.arc(ex, -16, 5.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = INK;
+              ctx.beginPath();
+              ctx.arc(ex, -17, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            // Dorsal spots & biology callout line
+            ctx.fillStyle = "rgba(45, 88, 52, 0.45)";
+            [[-6, 0, 3.2], [7, 6, 3.8], [-4, 13, 2.8]].forEach(([sx, sy, sr]) => {
+              ctx.beginPath();
+              ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            break;
+          }
+
+          case "leaf": {
+            // Petiole stem
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-36, 24);
+            ctx.quadraticCurveTo(-22, 14, -14, 8);
+            ctx.stroke();
+            // Leaf blade
+            ctx.fillStyle = SAGE;
+            ctx.lineWidth = 1.9;
+            ctx.beginPath();
+            ctx.moveTo(-18, 12);
+            ctx.quadraticCurveTo(-22, -22, 32, -26);
+            ctx.quadraticCurveTo(28, 22, -18, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Midrib & lateral veins
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(-18, 12);
+            ctx.quadraticCurveTo(6, -6, 29, -23);
+            ctx.stroke();
+            [
+              [-8, 4, -10, -10],
+              [2, -3, 0, -16],
+              [12, -10, 12, -20],
+              [-4, 2, 10, 8],
+              [6, -5, 19, 1]
+            ].forEach(([x1, y1, x2, y2]) => {
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            });
+            break;
+          }
+
+          case "atom": {
+            // 3 tilted orbital rings
+            ctx.lineWidth = 1.5;
+            [0, Math.PI / 3, -Math.PI / 3].forEach((rot) => {
+              ctx.save();
+              ctx.rotate(rot);
+              ctx.strokeStyle = SLATE;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 38, 13, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              // Electron bead
+              ctx.fillStyle = OCHRE;
+              ctx.strokeStyle = INK;
+              ctx.beginPath();
+              ctx.arc(38, 0, 4, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            });
+            // Nucleus cluster
+            ctx.strokeStyle = INK;
+            [[-4, -3, TERRA], [4, -2, SLATE], [0, 4, TERRA], [-2, 1, OCHRE]].forEach(([nx, ny, col]) => {
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(nx, ny, 5.2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            break;
+          }
+
+          case "prism": {
+            // Incoming beam
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-44, 14);
+            ctx.lineTo(-10, -2);
+            ctx.stroke();
+            // Dispersed vintage spectrum rays
+            const rays = [
+              { col: TERRA, y2: -14 },
+              { col: OCHRE, y2: -4 },
+              { col: SAGE, y2: 6 },
+              { col: SLATE, y2: 16 }
+            ];
+            rays.forEach((r) => {
+              ctx.strokeStyle = r.col;
+              ctx.lineWidth = 3.2;
+              ctx.beginPath();
+              ctx.moveTo(10, -2);
+              ctx.lineTo(44, r.y2);
+              ctx.stroke();
+            });
+            // Glass equilateral triangle
+            ctx.fillStyle = "rgba(220, 234, 242, 0.72)";
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, -28);
+            ctx.lineTo(28, 24);
+            ctx.lineTo(-28, 24);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Internal refraction line
+            ctx.setLineDash([3, 3]);
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(-10, -2);
+            ctx.lineTo(10, -2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            break;
+          }
+
+          case "amoeba": {
+            // Microscope circular viewport
+            ctx.fillStyle = "#f4efe1";
+            ctx.beginPath();
+            ctx.arc(0, 0, 32, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Organic pseudopodia amoeba
+            ctx.fillStyle = "rgba(126, 159, 126, 0.65)";
+            ctx.beginPath();
+            ctx.moveTo(-14, -8);
+            ctx.bezierCurveTo(-24, -22, 2, -26, 8, -12);
+            ctx.bezierCurveTo(26, -14, 26, 8, 12, 10);
+            ctx.bezierCurveTo(16, 24, -6, 26, -10, 12);
+            ctx.bezierCurveTo(-28, 14, -24, -2, -14, -8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Nucleus & vacuoles
+            ctx.fillStyle = ROSE;
+            ctx.beginPath();
+            ctx.ellipse(-2, 0, 7, 5.5, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = CREAM;
+            [[10, -4, 3.2], [-9, 9, 2.5]].forEach(([vx, vy, vr]) => {
+              ctx.beginPath();
+              ctx.arc(vx, vy, vr, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            });
+            break;
+          }
+
+          case "compass": {
+            // Outer degree ring
+            ctx.fillStyle = CREAM;
+            ctx.beginPath();
+            ctx.arc(0, 0, 29, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Minor diagonal points
+            ctx.fillStyle = OCHRE;
+            for (let i = 0; i < 4; i++) {
+              ctx.save();
+              ctx.rotate(Math.PI / 4 + (i * Math.PI) / 2);
+              ctx.beginPath();
+              ctx.moveTo(0, -19);
+              ctx.lineTo(4, 0);
+              ctx.lineTo(-4, 0);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+            // Major cardinal star points
+            for (let i = 0; i < 4; i++) {
+              ctx.save();
+              ctx.rotate((i * Math.PI) / 2);
+              ctx.fillStyle = i === 0 ? TERRA : SLATE;
+              ctx.beginPath();
+              ctx.moveTo(0, -28);
+              ctx.lineTo(6, 0);
+              ctx.lineTo(0, -3);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = CREAM;
+              ctx.beginPath();
+              ctx.moveTo(0, -28);
+              ctx.lineTo(-6, 0);
+              ctx.lineTo(0, -3);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+            // Center pin
+            ctx.fillStyle = INK;
+            ctx.beginPath();
+            ctx.arc(0, 0, 3, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+          }
+
+          case "rocket": {
+            ctx.rotate(0.42);
+            // Exhaust flame
+            ctx.fillStyle = OCHRE;
+            ctx.beginPath();
+            ctx.moveTo(-7, 20);
+            ctx.quadraticCurveTo(0, 37, 7, 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Fins
+            ctx.fillStyle = TERRA;
+            [-1, 1].forEach((dir) => {
+              ctx.beginPath();
+              ctx.moveTo(dir * 10, 6);
+              ctx.lineTo(dir * 22, 22);
+              ctx.lineTo(dir * 10, 19);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            });
+            // Fuselage
+            ctx.fillStyle = CREAM;
+            ctx.beginPath();
+            ctx.moveTo(0, -30);
+            ctx.quadraticCurveTo(14, -12, 11, 20);
+            ctx.lineTo(-11, 20);
+            ctx.quadraticCurveTo(-14, -12, 0, -30);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Nose cone accent
+            ctx.fillStyle = TERRA;
+            ctx.beginPath();
+            ctx.moveTo(0, -30);
+            ctx.quadraticCurveTo(8, -19, 9, -12);
+            ctx.lineTo(-9, -12);
+            ctx.quadraticCurveTo(-8, -19, 0, -30);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Porthole
+            ctx.fillStyle = SLATE;
+            ctx.beginPath();
+            ctx.arc(0, -1, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            break;
+          }
+
+          case "pyramid": {
+            // Left shaded face
+            ctx.fillStyle = OCHRE;
+            ctx.beginPath();
+            ctx.moveTo(0, -28);
+            ctx.lineTo(-32, 16);
+            ctx.lineTo(2, 28);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Right shaded face
+            ctx.fillStyle = SLATE;
+            ctx.beginPath();
+            ctx.moveTo(0, -28);
+            ctx.lineTo(2, 28);
+            ctx.lineTo(34, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Dashed internal height & hidden back edges
+            ctx.setLineDash([3, 3]);
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.moveTo(-32, 16);
+            ctx.lineTo(2, 4);
+            ctx.lineTo(34, 12);
+            ctx.moveTo(0, -28);
+            ctx.lineTo(0, 14);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            break;
+          }
+        }
+
+        ctx.restore(); // end inner clip
+
+        // Crisp textbook figure caption below box
+        ctx.fillStyle = "#4d4338";
+        ctx.font = "italic 600 10.5px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.fillText(label, x + w / 2, y + h + 13);
+
+        ctx.restore();
+      }
+
+      /* =======================================================================
+         6. PHYSICS ENGINE (SHARED BETWEEN LIVE PLAY & BENCHMATE AIM SOLVER)
+         ======================================================================= */
+      function stepCutterPhysics(body, obstacles) {
+        body.x += body.vx;
+        body.y += body.vy;
+        body.angle += body.spin;
+
+        const onBook =
+          body.x >= BOOK.x &&
+          body.x <= BOOK.x + BOOK.w &&
+          body.y >= BOOK.y &&
+          body.y <= BOOK.y + BOOK.h;
+
+        // Crossing the raised paper lip at the bottom edge of the textbook slows slightly
+        if (Math.abs(body.y - (BOOK.y + BOOK.h)) < 7 && body.x >= BOOK.x && body.x <= BOOK.x + BOOK.w) {
+          body.vx *= 0.965;
+          body.vy *= 0.965;
+        }
+
+        // Surface friction: smoother wood desk vs tactile paper pages
+        const friction = onBook ? 0.964 : 0.982;
+        body.vx *= friction;
+        body.vy *= friction;
+        body.spin *= 0.94;
+
+        // Center-spine gutter crease: slows and subtly deflects shots crossing the fold
+        if (onBook) {
+          const distToSpine = body.x - BOOK.spineX;
+          if (Math.abs(distToSpine) < 18) {
+            body.vx *= 0.968;
+            body.vy *= 0.972;
+            // Subtle valley pull / crease wobble
+            body.vx -= Math.sign(distToSpine || 1) * 0.045;
+            body.spin += (body.vx > 0 ? 1 : -1) * 0.008;
+          }
+        }
+
+        let bounced = false;
+        // Collision with pink rubber eraser obstacles
+        if (obstacles && obstacles.length > 0) {
+          for (const obs of obstacles) {
+            const cx = obs.x + obs.w / 2;
+            const cy = obs.y + obs.h / 2;
+            // Transform cutter center into eraser's local rotated frame
+            const cos = Math.cos(-obs.angle);
+            const sin = Math.sin(-obs.angle);
+            const dx = body.x - cx;
+            const dy = body.y - cy;
+            const lx = dx * cos - dy * sin;
+            const ly = dx * sin + dy * cos;
+
+            const halfW = obs.w / 2;
+            const halfH = obs.h / 2;
+            const clampedX = clamp(lx, -halfW, halfW);
+            const clampedY = clamp(ly, -halfH, halfH);
+            const diffX = lx - clampedX;
+            const diffY = ly - clampedY;
+            const distSq = diffX * diffX + diffY * diffY;
+            const r = CUTTER_SIZE.hitRadius;
+
+            if (distSq < r * r) {
+              const dist = Math.sqrt(distSq) || 0.001;
+              const nLocalX = diffX / dist;
+              const nLocalY = diffY / dist;
+              // Rotate normal back to world space
+              const cosW = Math.cos(obs.angle);
+              const sinW = Math.sin(obs.angle);
+              const nx = nLocalX * cosW - nLocalY * sinW;
+              const ny = nLocalX * sinW + nLocalY * cosW;
+
+              // Push out of overlap
+              const overlap = r - dist + 0.5;
+              body.x += nx * overlap;
+              body.y += ny * overlap;
+
+              const vn = body.vx * nx + body.vy * ny;
+              if (vn < 0) {
+                const restitution = 0.72;
+                body.vx -= (1 + restitution) * vn * nx;
+                body.vy -= (1 + restitution) * vn * ny;
+                body.spin += (Math.random() - 0.5) * 0.16;
+                bounced = true;
+              }
+            }
+          }
+        }
+
+        // Desk outer boundaries: soft wooden edge stop
+        const margin = 16;
+        if (body.x < margin) {
+          body.x = margin;
+          body.vx = Math.abs(body.vx) * 0.35;
+        } else if (body.x > LOGICAL_W - margin) {
+          body.x = LOGICAL_W - margin;
+          body.vx = -Math.abs(body.vx) * 0.35;
+        }
+        if (body.y < margin) {
+          body.y = margin;
+          body.vy = Math.abs(body.vy) * 0.35;
+        } else if (body.y > LOGICAL_H - margin) {
+          body.y = LOGICAL_H - margin;
+          body.vy = -Math.abs(body.vy) * 0.35;
+        }
+
+        const speed = Math.hypot(body.vx, body.vy);
+        if (speed < 0.17) {
+          body.vx = 0;
+          body.vy = 0;
+          body.spin = 0;
+        }
+        return bounced;
+      }
+
+      // Evaluate whether a resting sharpener scored a Direct Hit (+2), Edge Touch (+1), or Miss (0)
+      function evaluateShot(x, y, page) {
+        let best = { type: "miss", points: 0, diagram: null };
+        const r = CUTTER_SIZE.hitRadius;
+
+        for (const d of page.diagrams) {
+          const centerInside = x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h;
+          if (centerInside) {
+            return { type: "direct", points: 2, diagram: d };
+          }
+          // Closest point on diagram rect to sharpener center for Edge Touch
+          const closestX = clamp(x, d.x, d.x + d.w);
+          const closestY = clamp(y, d.y, d.y + d.h);
+          const dist = Math.hypot(x - closestX, y - closestY);
+          if (dist <= r) {
+            best = { type: "edge", points: 1, diagram: d };
+          }
+        }
+        return best;
+      }
+
+      // Deterministic dry-run physics solver for the Async Reddit Benchmate's live animated shot
+      function planBenchmateShot(page, rng, skill, consecutiveHits) {
+        const target = page.diagrams[Math.floor(rng() * page.diagrams.length)];
+        // Calibrate realistic human-like hit probability (scales slightly harder on later pages)
+        let hitChance = skill - page.index * 0.022 - (consecutiveHits >= 2 ? 0.25 : 0);
+        hitChance = clamp(hitChance, 0.28, 0.68);
+
+        const roll = rng();
+        let aimX = target.x + target.w / 2;
+        let aimY = target.y + target.h / 2;
+
+        if (roll < hitChance * 0.58) {
+          // Aim near center (likely Direct Hit)
+          aimX += (rng() - 0.5) * target.w * 0.45;
+          aimY += (rng() - 0.5) * target.h * 0.45;
+        } else if (roll < hitChance) {
+          // Aim near border (likely Edge Touch)
+          const ang = rng() * Math.PI * 2;
+          aimX += Math.cos(ang) * (target.w * 0.48);
+          aimY += Math.sin(ang) * (target.h * 0.48);
+        } else {
+          // Realistic near-miss onto margin or slightly short/long
+          const ang = rng() * Math.PI * 2;
+          const missDist = Math.max(target.w, target.h) * 0.68 + 18 + rng() * 34;
+          aimX = clamp(aimX + Math.cos(ang) * missDist, BOOK.x + 26, BOOK.x + BOOK.w - 26);
+          aimY = clamp(aimY + Math.sin(ang) * missDist, BOOK.y + 42, BOOK.y + BOOK.h - 26);
+        }
+
+        // Choose a smart starting X along the bottom wooden launch rail
+        const startX = clamp(
+          aimX + (rng() - 0.5) * 110,
+          LAUNCH.minX + 12,
+          LAUNCH.maxX - 12
+        );
+        const startY = LAUNCH.y;
+
+        // Angle from launch point toward desired landing point
+        const dirAngle = Math.atan2(aimY - startY, aimX - startX);
+        const desiredDist = Math.hypot(aimX - startX, aimY - startY);
+
+        // Binary search exact initial pull power using the real physics loop
+        let low = 24;
+        let high = LAUNCH.maxPull;
+        let bestPull = 70;
+        for (let iter = 0; iter < 11; iter++) {
+          const mid = (low + high) / 2;
+          const speed = mid * LAUNCH.powerScale;
+          const sim = {
+            x: startX,
+            y: startY,
+            vx: Math.cos(dirAngle) * speed,
+            vy: Math.sin(dirAngle) * speed,
+            angle: 0,
+            spin: 0
+          };
+          for (let step = 0; step < 240; step++) {
+            stepCutterPhysics(sim, []); // Aim without cheating around erasers so they can genuinely clip one!
+            if (sim.vx === 0 && sim.vy === 0) break;
+          }
+          const traveled = Math.hypot(sim.x - startX, sim.y - startY);
+          bestPull = mid;
+          if (traveled < desiredDist) {
+            low = mid;
+          } else {
+            high = mid;
+          }
+        }
+
+        return {
+          startX,
+          pullX: startX - Math.cos(dirAngle) * bestPull,
+          pullY: startY - Math.sin(dirAngle) * bestPull,
+          vx: Math.cos(dirAngle) * bestPull * LAUNCH.powerScale,
+          vy: Math.sin(dirAngle) * bestPull * LAUNCH.powerScale,
+          powerNorm: bestPull / LAUNCH.maxPull
+        };
+      }
+
+      /* =======================================================================
+         7. MAIN GAME CONTROLLER & RENDERER
+         ======================================================================= */
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+      const stageWrap = document.getElementById("stageWrap");
+
+      // UI Elements
+      const hudBar = document.getElementById("hudBar");
+      const startOverlay = document.getElementById("startOverlay");
+      const endOverlay = document.getElementById("endOverlay");
+      const turnBanner = document.getElementById("turnBanner");
+      const toastEl = document.getElementById("toast");
+
+      const p1Pill = document.getElementById("p1Pill");
+      const p2Pill = document.getElementById("p2Pill");
+      const p1ColorDot = document.getElementById("p1ColorDot");
+      const p2ColorDot = document.getElementById("p2ColorDot");
+      const p1NameLabel = document.getElementById("p1NameLabel");
+      const p2NameLabel = document.getElementById("p2NameLabel");
+      const p1TurnTag = document.getElementById("p1TurnTag");
+      const p2TurnTag = document.getElementById("p2TurnTag");
+      const p1ScoreLabel = document.getElementById("p1ScoreLabel");
+      const p2ScoreLabel = document.getElementById("p2ScoreLabel");
+      const pageBadge = document.getElementById("pageBadge");
+      const breezeDots = document.getElementById("breezeDots");
+
+      const sound = new SoundEngine();
+      const textbook = DevvitDailyService.generateDailyTextbook();
+
+      // Match & UI State
+      const state = {
+        screen: "start", // 'start' | 'playing' | 'end'
+        mode: "duel",    // 'duel' | 'passplay'
+        p1ColorIdx: 0,
+        p2ColorIdx: 1,
+        pageIndex: 0,
+        activePlayer: 0, // 0 = P1, 1 = P2 / Benchmate
+        scores: [0, 0],
+        stats: [
+          { direct: 0, edge: 0, misses: 0 },
+          { direct: 0, edge: 0, misses: 0 }
+        ],
+        pageOutcomes: [], // 'direct' | 'edge' | 'opp' | 'breeze'
+        consecutiveMisses: 0,
+        aiConsecutiveHits: 0,
+        aiRng: mulberry32(textbook.seedHash),
+        phase: "aim", // 'aim' | 'ai_aim' | 'sliding' | 'stamp' | 'flipping'
+        showOnboardingHint: true,
+
+        // Active sharpener entity
+        cutter: {
+          x: BOOK.spineX,
+          y: LAUNCH.y,
+          vx: 0,
+          vy: 0,
+          angle: 0,
+          spin: 0
+        },
+
+        // Dragging state
+        drag: {
+          active: false,
+          pointerId: null,
+          pullX: BOOK.spineX,
+          pullY: LAUNCH.y,
+          invalidForward: false
+        },
+
+        // AI live pull-back animation state
+        aiAnim: {
+          timer: 0,
+          plan: null
+        },
+
+        // Stamp & page-flip animation state
+        stamp: null, // { x, y, text, subtext, color, isHit, timer, duration }
+        flip: null,  // { fromPage, toPage, progress }
+        bannerTimer: 0,
+        sessionMarks: Array.from({ length: 10 }, () => []), // Persistent pencil marks from this match
+        clock: 0
+      };
+
+      // Pre-rendered wooden desk grain offscreen canvas for smooth 60fps rendering
+      let deskBuffer = null;
+
+      function buildDeskBuffer() {
+        const off = document.createElement("canvas");
+        off.width = LOGICAL_W;
+        off.height = LOGICAL_H;
+        const g = off.getContext("2d");
+
+        // Warm oak desk base gradient
+        const grad = g.createLinearGradient(0, 0, LOGICAL_W, LOGICAL_H);
+        grad.addColorStop(0, "#8f613b");
+        grad.addColorStop(0.45, "#7d512f");
+        grad.addColorStop(1, "#663f22");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // Subtle horizontal oak wood grain planks
+        const rng = mulberry32(19980606);
+        for (let i = 0; i < 65; i++) {
+          const y = rng() * LOGICAL_H;
+          g.strokeStyle = i % 2 === 0 ? "rgba(56, 30, 12, 0.14)" : "rgba(255, 226, 180, 0.06)";
+          g.lineWidth = 1 + rng() * 2.5;
+          g.beginPath();
+          g.moveTo(0, y);
+          g.bezierCurveTo(
+            LOGICAL_W * 0.33, y + (rng() - 0.5) * 14,
+            LOGICAL_W * 0.66, y + (rng() - 0.5) * 14,
+            LOGICAL_W, y + (rng() - 0.5) * 8
+          );
+          g.stroke();
+        }
+
+        // Desk plank seam line
+        g.strokeStyle = "rgba(42, 22, 9, 0.25)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(0, 456);
+        g.lineTo(LOGICAL_W, 456);
+        g.stroke();
+
+        // Launch rail groove hint carved subtly into the bottom desk strip
+        g.fillStyle = "rgba(42, 22, 9, 0.18)";
+        roundRectPath(g, LAUNCH.minX - 18, LAUNCH.y - 3, LAUNCH.maxX - LAUNCH.minX + 36, 6, 3);
+        g.fill();
+
+        // Resting wooden school ruler tucked neatly on the outer left desk edge
+        g.save();
+        g.translate(36, 245);
+        g.rotate(-0.025);
+        g.fillStyle = "rgba(32, 16, 6, 0.28)";
+        roundRectPath(g, -13, -152, 30, 310, 4);
+        g.fill();
+        g.fillStyle = "#d9b372";
+        g.strokeStyle = "#6c4b23";
+        g.lineWidth = 1.4;
+        roundRectPath(g, -15, -155, 28, 310, 3);
+        g.fill();
+        g.stroke();
+        // Millimeter/centimeter ticks on ruler
+        g.strokeStyle = "#4d3518";
+        g.lineWidth = 1;
+        for (let t = -140; t <= 140; t += 10) {
+          const major = t % 30 === 0;
+          g.beginPath();
+          g.moveTo(13, t);
+          g.lineTo(major ? 2 : 7, t);
+          g.stroke();
+        }
+        g.restore();
+
+        // Resting classic #2 yellow hexagonal pencil on the outer right desk edge
+        g.save();
+        g.translate(824, 248);
+        g.rotate(0.03);
+        // Shadow
+        g.fillStyle = "rgba(32, 16, 6, 0.28)";
+        roundRectPath(g, -4, -125, 14, 260, 4);
+        g.fill();
+        // Yellow wooden body
+        g.fillStyle = "#e3ae32";
+        g.strokeStyle = "#5c4114";
+        g.lineWidth = 1.2;
+        g.fillRect(-6, -108, 12, 206);
+        g.strokeRect(-6, -108, 12, 206);
+        // Center facet highlight
+        g.fillStyle = "#f2c657";
+        g.fillRect(-2, -108, 4, 206);
+        // Sharpened wood tip
+        g.fillStyle = "#e6c79c";
+        g.beginPath();
+        g.moveTo(-6, -108);
+        g.lineTo(0, -132);
+        g.lineTo(6, -108);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        // Graphite lead tip
+        g.fillStyle = "#2b2620";
+        g.beginPath();
+        g.moveTo(-2.2, -123);
+        g.lineTo(0, -132);
+        g.lineTo(2.2, -123);
+        g.closePath();
+        g.fill();
+        // Silver ferrule
+        g.fillStyle = "#c2c9cd";
+        g.fillRect(-6, 98, 12, 14);
+        g.strokeRect(-6, 98, 12, 14);
+        // Pink pencil eraser cap
+        g.fillStyle = "#d98289";
+        roundRectPath(g, -6, 112, 12, 16, 3);
+        g.fill();
+        g.stroke();
+        g.restore();
+
+        // Subtle vignette for warmth
+        const vig = g.createRadialGradient(
+          LOGICAL_W / 2, LOGICAL_H / 2, 220,
+          LOGICAL_W / 2, LOGICAL_H / 2, 540
+        );
+        vig.addColorStop(0, "rgba(0,0,0,0)");
+        vig.addColorStop(1, "rgba(28, 13, 4, 0.28)");
+        g.fillStyle = vig;
+        g.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        deskBuffer = off;
+      }
+
+      /* =======================================================================
+         8. CANVAS DRAWING HELPERS (BOOK, PAGES, ERASER, SHARPENER, STAMP)
+         ======================================================================= */
+      function drawBookShell(ctx) {
+        ctx.save();
+        // Hardcover drop shadow on wooden desk
+        ctx.fillStyle = "rgba(28, 14, 5, 0.42)";
+        roundRectPath(ctx, BOOK.x - 4, BOOK.y + 8, BOOK.w + 12, BOOK.h + 10, 10);
+        ctx.fill();
+
+        // Vintage cloth hardcover border peeking behind the paper stack
+        ctx.fillStyle = "#415447";
+        ctx.strokeStyle = "#29362d";
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, BOOK.x - 8, BOOK.y - 5, BOOK.w + 16, BOOK.h + 14, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        // Layered page-thickness edges on bottom, left, and right
+        for (let i = 4; i >= 1; i--) {
+          ctx.fillStyle = i % 2 === 0 ? "#dfd2b9" : "#eee3cd";
+          ctx.strokeStyle = "#bda989";
+          ctx.lineWidth = 0.8;
+          ctx.fillRect(BOOK.x - i * 1.1, BOOK.y + i * 1.4, BOOK.w + i * 2.2, BOOK.h + i * 1.1);
+          ctx.strokeRect(BOOK.x - i * 1.1, BOOK.y + i * 1.4, BOOK.w + i * 2.2, BOOK.h + i * 1.1);
+        }
+
+        // Cream paper base spread
+        ctx.fillStyle = "#fbf7ee";
+        ctx.strokeStyle = "#bfa989";
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(BOOK.x, BOOK.y, BOOK.w, BOOK.h);
+        ctx.strokeRect(BOOK.x, BOOK.y, BOOK.w, BOOK.h);
+        ctx.restore();
+      }
+
+      function drawSpineShading(ctx) {
+        // Realistic shaded center spine gutter / crease
+        const spineGrad = ctx.createLinearGradient(BOOK.spineX - 36, 0, BOOK.spineX + 36, 0);
+        spineGrad.addColorStop(0, "rgba(74, 54, 34, 0)");
+        spineGrad.addColorStop(0.38, "rgba(74, 54, 34, 0.08)");
+        spineGrad.addColorStop(0.49, "rgba(54, 38, 22, 0.24)");
+        spineGrad.addColorStop(0.51, "rgba(54, 38, 22, 0.24)");
+        spineGrad.addColorStop(0.62, "rgba(74, 54, 34, 0.08)");
+        spineGrad.addColorStop(1, "rgba(74, 54, 34, 0)");
+        ctx.fillStyle = spineGrad;
+        ctx.fillRect(BOOK.spineX - 36, BOOK.y, 72, BOOK.h);
+
+        ctx.strokeStyle = "rgba(62, 44, 26, 0.34)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(BOOK.spineX, BOOK.y);
+        ctx.lineTo(BOOK.spineX, BOOK.y + BOOK.h);
+        ctx.stroke();
+      }
+
+      function drawPageHalf(ctx, page, side, sessionMarks) {
+        ctx.save();
+        const clipX = side === "left" ? BOOK.leftPageX : BOOK.rightPageX;
+        ctx.beginPath();
+        ctx.rect(clipX, BOOK.y, BOOK.pageW, BOOK.h);
+        ctx.clip();
+
+        // Running textbook header
+        ctx.fillStyle = "#7a6c5d";
+        ctx.font = "700 9.5px Georgia, serif";
+        ctx.textAlign = side === "left" ? "left" : "right";
+        const headerText = side === "left"
+          ? textbook.subject.header
+          : `EDITION #${textbook.dateInfo.editionNumber} • ${textbook.dateInfo.shortDate.toUpperCase()}`;
+        ctx.fillText(
+          headerText,
+          side === "left" ? BOOK.leftPageX + 24 : BOOK.x + BOOK.w - 24,
+          BOOK.y + 24
+        );
+
+        // Header horizontal rule
+        ctx.strokeStyle = "rgba(122, 108, 93, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(clipX + 20, BOOK.y + 31);
+        ctx.lineTo(clipX + BOOK.pageW - 20, BOOK.y + 31);
+        ctx.stroke();
+
+        // Faux textbook paragraph lines
+        for (const ln of page.textLines) {
+          if (side === "left" && ln.x >= BOOK.spineX) continue;
+          if (side === "right" && ln.x < BOOK.spineX) continue;
+          ctx.fillStyle = ln.isHeading ? "rgba(75, 65, 55, 0.34)" : "rgba(110, 98, 84, 0.21)";
+          ctx.fillRect(ln.x, ln.y, ln.w, ln.isHeading ? 4 : 2.3);
+        }
+
+        // Handwritten pencil margin note (soft graphite)
+        ctx.save();
+        ctx.fillStyle = "rgba(86, 82, 76, 0.45)";
+        ctx.font = "italic 11px Georgia, serif";
+        ctx.textAlign = "center";
+        if (side === "left") {
+          ctx.translate(BOOK.leftPageX + 54, BOOK.y + BOOK.h - 38);
+          ctx.rotate(-0.08);
+          ctx.fillText(`✎ ${page.marginNote}`, 0, 0);
+        } else {
+          ctx.translate(BOOK.x + BOOK.w - 58, BOOK.y + BOOK.h - 38);
+          ctx.rotate(0.06);
+          ctx.fillText(`★ Page ${page.index + 1}/10`, 0, 0);
+        }
+        ctx.restore();
+
+        // Printed textbook diagrams on this half
+        for (const diag of page.diagrams) {
+          if (diag.side === side) {
+            drawIllustration(ctx, diag);
+          }
+        }
+
+        // Faint Classroom Pencil Marks (community shots from earlier classmates today)
+        for (const m of page.classroomMarks) {
+          if (side === "left" && m.x >= BOOK.spineX) continue;
+          if (side === "right" && m.x < BOOK.spineX) continue;
+          ctx.fillStyle = m.hit ? "rgba(74, 88, 76, 0.24)" : "rgba(92, 85, 78, 0.2)";
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Current match's subtle graphite landing marks
+        if (sessionMarks) {
+          for (const sm of sessionMarks) {
+            if (side === "left" && sm.x >= BOOK.spineX) continue;
+            if (side === "right" && sm.x < BOOK.spineX) continue;
+            ctx.strokeStyle = sm.color;
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(sm.x - 4, sm.y - 4);
+            ctx.lineTo(sm.x + 4, sm.y + 4);
+            ctx.moveTo(sm.x + 4, sm.y - 4);
+            ctx.lineTo(sm.x - 4, sm.y + 4);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+        }
+
+        // Page number at outer bottom corner
+        ctx.fillStyle = "#5c5043";
+        ctx.font = "700 11.5px Georgia, serif";
+        ctx.textAlign = side === "left" ? "left" : "right";
+        ctx.fillText(
+          String(side === "left" ? page.pageLeftNum : page.pageRightNum),
+          side === "left" ? BOOK.leftPageX + 22 : BOOK.x + BOOK.w - 22,
+          BOOK.y + BOOK.h - 14
+        );
+
+        ctx.restore();
+      }
+
+      function drawEraser(ctx, obs) {
+        ctx.save();
+        ctx.translate(obs.x + obs.w / 2, obs.y + obs.h / 2);
+        ctx.rotate(obs.angle);
+
+        // Soft shadow on paper
+        ctx.fillStyle = "rgba(43, 32, 20, 0.22)";
+        roundRectPath(ctx, -obs.w / 2 + 2, -obs.h / 2 + 3, obs.w, obs.h, 4);
+        ctx.fill();
+
+        // Classic dual-tone school rubber eraser (pink + slate-blue tip)
+        const pinkW = obs.w * 0.66;
+        ctx.fillStyle = "#e3949c";
+        roundRectPath(ctx, -obs.w / 2, -obs.h / 2, pinkW + 3, obs.h, 3.5);
+        ctx.fill();
+
+        ctx.fillStyle = "#6c89a8";
+        roundRectPath(ctx, -obs.w / 2 + pinkW - 2, -obs.h / 2, obs.w - pinkW + 2, obs.h, 3.5);
+        ctx.fill();
+
+        // Crisp paper sleeve band & outline
+        ctx.fillStyle = "#fbf7ee";
+        ctx.fillRect(-obs.w / 2 + pinkW - 6, -obs.h / 2, 7, obs.h);
+
+        ctx.strokeStyle = "#4e3f35";
+        ctx.lineWidth = 1.4;
+        roundRectPath(ctx, -obs.w / 2, -obs.h / 2, obs.w, obs.h, 3.5);
+        ctx.stroke();
+
+        // Tiny vintage label
+        ctx.fillStyle = "rgba(78, 42, 46, 0.62)";
+        ctx.font = "700 7.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("ERASER", -obs.w * 0.16, 2.5);
+
+        ctx.restore();
+      }
+
+      function drawSharpener(ctx, x, y, angle, colorObj, lifted = false) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        const w = CUTTER_SIZE.w;
+        const h = CUTTER_SIZE.h;
+
+        // Dynamic drop shadow
+        ctx.fillStyle = lifted ? "rgba(25, 13, 5, 0.34)" : "rgba(25, 13, 5, 0.25)";
+        const shOffset = lifted ? 6 : 3;
+        roundRectPath(ctx, -w / 2 + 2, -h / 2 + shOffset, w, h, 6);
+        ctx.fill();
+
+        if (lifted) {
+          ctx.scale(1.06, 1.06);
+        }
+
+        // Beveled plastic sharpener body
+        const bodyGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+        bodyGrad.addColorStop(0, colorObj.light);
+        bodyGrad.addColorStop(0.55, colorObj.main);
+        bodyGrad.addColorStop(1, colorObj.dark);
+        ctx.fillStyle = bodyGrad;
+        ctx.strokeStyle = "#2b2620";
+        ctx.lineWidth = 1.6;
+        roundRectPath(ctx, -w / 2, -h / 2, w, h, 5.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Side ergonomic finger grip grooves
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+        ctx.lineWidth = 1;
+        [-7, -3, 1].forEach((gx) => {
+          ctx.beginPath();
+          ctx.moveTo(gx, -h / 2 + 2.5);
+          ctx.lineTo(gx, -h / 2 + 5);
+          ctx.moveTo(gx, h / 2 - 2.5);
+          ctx.lineTo(gx, h / 2 - 5);
+          ctx.stroke();
+        });
+
+        // Recessed silver steel blade
+        const bladeGrad = ctx.createLinearGradient(-10, -6, 6, 6);
+        bladeGrad.addColorStop(0, "#f2f5f7");
+        bladeGrad.addColorStop(0.5, "#bfc8ce");
+        bladeGrad.addColorStop(1, "#879299");
+        ctx.fillStyle = bladeGrad;
+        ctx.strokeStyle = "#3c4347";
+        ctx.lineWidth = 1;
+        ctx.fillRect(-11, -5.5, 18, 11);
+        ctx.strokeRect(-11, -5.5, 18, 11);
+
+        // Diagonal cutting slot
+        ctx.strokeStyle = "#24272a";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-7, -3.5);
+        ctx.lineTo(2, 3.5);
+        ctx.stroke();
+
+        // Tiny metallic screw head
+        ctx.fillStyle = "#dfe5e8";
+        ctx.strokeStyle = "#3a4044";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(11.5, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(9.5, -1.5);
+        ctx.lineTo(13.5, 1.5);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawAimGuide(ctx, startX, startY, pullX, pullY, colorObj, invalidForward) {
+        const dx = startX - pullX;
+        const dy = startY - pullY;
+        const dist = Math.hypot(dx, dy);
+
+        if (invalidForward) {
+          ctx.save();
+          ctx.fillStyle = "rgba(43, 38, 32, 0.85)";
+          roundRectPath(ctx, startX - 58, startY - 46, 116, 24, 12);
+          ctx.fill();
+          ctx.fillStyle = "#fbf7ee";
+          ctx.font = "700 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("Pull back ↓ to flick", startX, startY - 30);
+          ctx.restore();
+          return;
+        }
+
+        if (dist < LAUNCH.minPull) return;
+
+        const clamped = Math.min(dist, LAUNCH.maxPull);
+        const powerNorm = clamped / LAUNCH.maxPull;
+        const ang = Math.atan2(dy, dx);
+
+        ctx.save();
+
+        // Rubber-band / pull-back tension indicator behind sharpener
+        ctx.strokeStyle = "rgba(251, 247, 238, 0.45)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX - Math.cos(ang) * clamped * 0.55, startY - Math.sin(ang) * clamped * 0.55);
+        ctx.stroke();
+
+        // Dotted chalk forward aim line (proportional to flick power)
+        const previewLen = 58 + powerNorm * 165;
+        ctx.strokeStyle = "rgba(251, 247, 238, 0.86)";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([6, 7]);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX + Math.cos(ang) * previewLen, startY + Math.sin(ang) * previewLen);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Chalk arrowhead at end of guide
+        const tipX = startX + Math.cos(ang) * previewLen;
+        const tipY = startY + Math.sin(ang) * previewLen;
+        ctx.fillStyle = "#fbf7ee";
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(tipX - Math.cos(ang - 0.45) * 10, tipY - Math.sin(ang - 0.45) * 10);
+        ctx.lineTo(tipX - Math.cos(ang + 0.45) * 10, tipY - Math.sin(ang + 0.45) * 10);
+        ctx.closePath();
+        ctx.fill();
+
+        // Compact power arc right under sharpener
+        ctx.beginPath();
+        ctx.arc(startX, startY, 27, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(251, 247, 238, 0.25)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(startX, startY, 27, -Math.PI / 2, -Math.PI / 2 + powerNorm * Math.PI * 2);
+        ctx.strokeStyle = powerNorm > 0.85 ? "#f4be55" : colorObj.light;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawOnboardingHint(ctx) {
+        if (!state.showOnboardingHint || state.phase !== "aim" || state.activePlayer !== 0 || state.drag.active) {
+          return;
+        }
+        const cycle = (state.clock % 1.8) / 1.8;
+        const pull = Math.sin(Math.min(cycle * 1.4, 1) * Math.PI) * 52;
+        const alpha = cycle < 0.78 ? 0.92 : Math.max(0, (1 - cycle) / 0.22);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const sx = state.cutter.x;
+        const sy = state.cutter.y;
+
+        // Animated chalk drag-back cue arrow
+        ctx.strokeStyle = "#fbf7ee";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy + 14);
+        ctx.lineTo(sx, sy + 18 + pull);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing pointer circle sliding down
+        ctx.fillStyle = "rgba(251, 247, 238, 0.92)";
+        ctx.beginPath();
+        ctx.arc(sx, sy + 18 + pull, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#2b2620";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Crisp 3-word contextual label (no wall of text)
+        ctx.fillStyle = "rgba(43, 38, 32, 0.82)";
+        roundRectPath(ctx, sx + 26, sy - 10, 134, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = "#fbf7ee";
+        ctx.font = "700 11.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Drag back & release", sx + 93, sy + 6);
+
+        ctx.restore();
+      }
+
+      function drawStamp(ctx, stamp) {
+        const t = Math.min(1, stamp.timer / 0.16);
+        // Overshoot spring pop
+        const scale = t < 1 ? 1.55 - 0.55 * easeOutBack(t) : 1;
+        const fade = stamp.timer > stamp.duration - 0.18
+          ? Math.max(0, (stamp.duration - stamp.timer) / 0.18)
+          : 1;
+
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(stamp.x, stamp.y);
+        ctx.rotate(-0.08);
+        ctx.scale(scale, scale);
+
+        const w = 166;
+        const h = 54;
+        ctx.fillStyle = "rgba(251, 247, 238, 0.94)";
+        ctx.strokeStyle = stamp.color;
+        ctx.lineWidth = 3;
+        roundRectPath(ctx, -w / 2, -h / 2, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = stamp.color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8);
+
+        ctx.fillStyle = stamp.color;
+        ctx.font = "800 16px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.fillText(stamp.text, 0, -2);
+
+        ctx.font = "700 11px sans-serif";
+        ctx.fillText(stamp.subtext, 0, 15);
+        ctx.restore();
+      }
+
+      function renderScene() {
+        ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // 1. Pre-rendered warm wooden desk with ruler & pencil
+        if (deskBuffer) {
+          ctx.drawImage(deskBuffer, 0, 0);
+        }
+
+        // 2. Open cream-paper textbook shell
+        drawBookShell(ctx);
+
+        // 3. Textbook page spread (or 2.5D animated page flip!)
+        if (state.phase === "flipping" && state.flip) {
+          const { fromPage, toPage, progress } = state.flip;
+          const p = easeInOutCubic(progress);
+          const angle = p * Math.PI;
+          const cosA = Math.cos(angle);
+
+          // Static underlying spreads: left half of OLD page, right half of NEW page
+          drawPageHalf(ctx, fromPage, "left", state.sessionMarks[fromPage.index]);
+          drawPageHalf(ctx, toPage, "right", state.sessionMarks[toPage.index]);
+
+          // Moving cast shadow on pages underneath
+          const shadowWidth = Math.sin(angle) * 58;
+          if (cosA >= 0) {
+            const g = ctx.createLinearGradient(BOOK.spineX, 0, BOOK.spineX + shadowWidth + 12, 0);
+            g.addColorStop(0, "rgba(42, 28, 15, 0.28)");
+            g.addColorStop(1, "rgba(42, 28, 15, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(BOOK.spineX, BOOK.y, shadowWidth + 12, BOOK.h);
+          } else {
+            const g = ctx.createLinearGradient(BOOK.spineX, 0, BOOK.spineX - shadowWidth - 12, 0);
+            g.addColorStop(0, "rgba(42, 28, 15, 0.28)");
+            g.addColorStop(1, "rgba(42, 28, 15, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(BOOK.spineX - shadowWidth - 12, BOOK.y, shadowWidth + 12, BOOK.h);
+          }
+
+          // Turning leaf folded around the center spine
+          ctx.save();
+          ctx.translate(BOOK.spineX, 0);
+          ctx.scale(Math.max(0.015, Math.abs(cosA)), 1);
+          ctx.translate(-BOOK.spineX, 0);
+
+          if (cosA >= 0) {
+            // Front side of turning right page (fromPage right)
+            ctx.fillStyle = "#fbf7ee";
+            ctx.fillRect(BOOK.rightPageX, BOOK.y, BOOK.pageW, BOOK.h);
+            drawPageHalf(ctx, fromPage, "right", state.sessionMarks[fromPage.index]);
+            // Slight illumination shading as leaf lifts
+            ctx.fillStyle = `rgba(60, 42, 24, ${(1 - cosA) * 0.14})`;
+            ctx.fillRect(BOOK.rightPageX, BOOK.y, BOOK.pageW, BOOK.h);
+          } else {
+            // Back side settling onto the left (toPage left)
+            ctx.fillStyle = "#fbf7ee";
+            ctx.fillRect(BOOK.leftPageX, BOOK.y, BOOK.pageW, BOOK.h);
+            drawPageHalf(ctx, toPage, "left", state.sessionMarks[toPage.index]);
+            ctx.fillStyle = `rgba(60, 42, 24, ${(1 - Math.abs(cosA)) * 0.14})`;
+            ctx.fillRect(BOOK.leftPageX, BOOK.y, BOOK.pageW, BOOK.h);
+          }
+          ctx.restore();
+
+          drawSpineShading(ctx);
+        } else {
+          const currentPage = textbook.pages[state.pageIndex] || textbook.pages[0];
+          drawPageHalf(ctx, currentPage, "left", state.sessionMarks[currentPage.index]);
+          drawPageHalf(ctx, currentPage, "right", state.sessionMarks[currentPage.index]);
+          drawSpineShading(ctx);
+
+          // Draw pink rubber eraser obstacle(s) sitting on the open page
+          for (const obs of currentPage.obstacles) {
+            drawEraser(ctx, obs);
+          }
+        }
+
+        // 4. Aim guides, onboarding hint, and active sharpener
+        if (state.screen === "playing") {
+          const activeColor = getActiveColor();
+
+          if (state.phase === "aim" && state.drag.active) {
+            drawAimGuide(
+              ctx,
+              state.cutter.x,
+              state.cutter.y,
+              state.drag.pullX,
+              state.drag.pullY,
+              activeColor,
+              state.drag.invalidForward
+            );
+          } else if (state.phase === "ai_aim" && state.aiAnim.plan && state.aiAnim.timer > 0.35) {
+            // Animate Benchmate visibly pulling back their aim line on canvas!
+            const pullProg = clamp((state.aiAnim.timer - 0.35) / 0.62, 0, 1);
+            const eased = easeOutCubic(pullProg);
+            const p = state.aiAnim.plan;
+            const curPullX = p.startX + (p.pullX - p.startX) * eased;
+            const curPullY = LAUNCH.y + (p.pullY - LAUNCH.y) * eased;
+            drawAimGuide(ctx, p.startX, LAUNCH.y, curPullX, curPullY, activeColor, false);
+          }
+
+          drawOnboardingHint(ctx);
+
+          // Draw sharpener (slight visual pull-back recoil while aiming)
+          let drawX = state.cutter.x;
+          let drawY = state.cutter.y;
+          let lifted = false;
+
+          if (state.phase === "aim" && state.drag.active && !state.drag.invalidForward) {
+            const dx = state.drag.pullX - state.cutter.x;
+            const dy = state.drag.pullY - state.cutter.y;
+            const d = Math.hypot(dx, dy);
+            if (d >= LAUNCH.minPull) {
+              const pullback = Math.min(d, LAUNCH.maxPull) * 0.22;
+              drawX += (dx / d) * pullback;
+              drawY += (dy / d) * pullback;
+              lifted = true;
+            }
+          } else if (state.phase === "ai_aim" && state.aiAnim.plan && state.aiAnim.timer > 0.35) {
+            const pullProg = clamp((state.aiAnim.timer - 0.35) / 0.62, 0, 1);
+            const p = state.aiAnim.plan;
+            drawX = p.startX + (p.pullX - p.startX) * easeOutCubic(pullProg) * 0.22;
+            drawY = LAUNCH.y + (p.pullY - LAUNCH.y) * easeOutCubic(pullProg) * 0.22;
+            lifted = true;
+          }
+
+          if (state.phase !== "flipping") {
+            drawSharpener(ctx, drawX, drawY, state.cutter.angle, activeColor, lifted);
+          }
+
+          // 5. Ink stamp overlay on hit / miss / breeze
+          if (state.stamp) {
+            drawStamp(ctx, state.stamp);
+          }
+        } else {
+          // Decorative resting sharpener on the wooden desk during start/end menu
+          drawSharpener(ctx, BOOK.spineX, LAUNCH.y, -0.1, SHARPENER_COLORS[state.p1ColorIdx], false);
+        }
+      }
+
+      /* =======================================================================
+         9. GAMEPLAY FLOW & FIXED-TIMESTEP LOOP
+         ======================================================================= */
+      function getActiveColor() {
+        return SHARPENER_COLORS[state.activePlayer === 0 ? state.p1ColorIdx : state.p2ColorIdx];
+      }
+
+      function getPlayerDisplayName(idx) {
+        if (idx === 0) return state.mode === "duel" ? "You" : "Player 1";
+        return state.mode === "duel" ? textbook.benchmate.username : "Player 2";
+      }
+
+      function showBanner(msg, duration = 2.0) {
+        turnBanner.textContent = msg;
+        turnBanner.classList.add("show");
+        state.bannerTimer = duration;
+      }
+
+      function updateHUD() {
+        const p1Col = SHARPENER_COLORS[state.p1ColorIdx];
+        const p2Col = SHARPENER_COLORS[state.p2ColorIdx];
+
+        p1ColorDot.style.background = p1Col.main;
+        p2ColorDot.style.background = p2Col.main;
+        p1NameLabel.textContent = getPlayerDisplayName(0);
+        p2NameLabel.textContent = getPlayerDisplayName(1);
+        p1ScoreLabel.textContent = String(state.scores[0]);
+        p2ScoreLabel.textContent = String(state.scores[1]);
+
+        p1Pill.classList.toggle("active-turn", state.activePlayer === 0);
+        p2Pill.classList.toggle("active-turn", state.activePlayer === 1);
+        p1TurnTag.textContent = state.activePlayer === 0 ? "Shooting" : "";
+        p2TurnTag.textContent = state.activePlayer === 1
+          ? (state.mode === "duel" ? "Benchmate" : "Shooting")
+          : "";
+
+        pageBadge.textContent = `Page ${Math.min(state.pageIndex + 1, 10)} / 10`;
+
+        const dots = breezeDots.children;
+        for (let i = 0; i < dots.length; i++) {
+          dots[i].classList.toggle("filled", i < state.consecutiveMisses);
+        }
+      }
+
+      function startMatch(mode) {
+        sound.unlock();
+        state.mode = mode;
+        state.screen = "playing";
+        state.pageIndex = 0;
+        state.activePlayer = 0;
+        state.scores = [0, 0];
+        state.stats = [
+          { direct: 0, edge: 0, misses: 0 },
+          { direct: 0, edge: 0, misses: 0 }
+        ];
+        state.pageOutcomes = [];
+        state.consecutiveMisses = 0;
+        state.aiConsecutiveHits = 0;
+        state.aiRng = mulberry32(textbook.seedHash);
+        state.sessionMarks = Array.from({ length: 10 }, () => []);
+        state.stamp = null;
+        state.flip = null;
+        state.showOnboardingHint = true;
+
+        // Ensure Player 2 / Benchmate has a distinct sharpener color
+        state.p2ColorIdx = (state.p1ColorIdx + 1) % SHARPENER_COLORS.length;
+
+        startOverlay.classList.add("hidden");
+        endOverlay.classList.add("hidden");
+        hudBar.classList.remove("is-hidden");
+
+        prepareTurn();
+      }
+
+      function prepareTurn() {
+        state.cutter.x = BOOK.spineX;
+        state.cutter.y = LAUNCH.y;
+        state.cutter.vx = 0;
+        state.cutter.vy = 0;
+        state.cutter.angle = 0;
+        state.cutter.spin = 0;
+        state.drag.active = false;
+        state.stamp = null;
+
+        updateHUD();
+
+        if (state.mode === "duel" && state.activePlayer === 1) {
+          state.phase = "ai_aim";
+          canvas.classList.add("is-locked");
+          const page = textbook.pages[state.pageIndex];
+          const plan = planBenchmateShot(page, state.aiRng, textbook.benchmate.skill, state.aiConsecutiveHits);
+          state.cutter.x = plan.startX;
+          state.aiAnim = { timer: 0, plan };
+          showBanner(`${textbook.benchmate.username} is lining up...`, 1.2);
+        } else {
+          state.phase = "aim";
+          canvas.classList.remove("is-locked");
+          const label = state.mode === "passplay"
+            ? `${getPlayerDisplayName(state.activePlayer)}'s Turn`
+            : "Your Turn — Hit the diagram";
+          showBanner(label, 1.8);
+        }
+      }
+
+      function launchSharpener(vx, vy, powerNorm) {
+        state.cutter.vx = vx;
+        state.cutter.vy = vy;
+        state.cutter.spin = (Math.random() - 0.5) * 0.08 * powerNorm;
+        state.phase = "sliding";
+        state.drag.active = false;
+        canvas.classList.remove("is-dragging");
+        sound.playSlide(powerNorm);
+      }
+
+      function resolveStoppedShot() {
+        const page = textbook.pages[state.pageIndex];
+        const result = evaluateShot(state.cutter.x, state.cutter.y, page);
+        const activeColor = getActiveColor();
+
+        // Record subtle pencil mark on the page if landed on the book
+        if (
+          state.cutter.x >= BOOK.x &&
+          state.cutter.x <= BOOK.x + BOOK.w &&
+          state.cutter.y >= BOOK.y &&
+          state.cutter.y <= BOOK.y + BOOK.h
+        ) {
+          state.sessionMarks[page.index].push({
+            x: state.cutter.x,
+            y: state.cutter.y,
+            color: activeColor.ink
+          });
+        }
+
+        const stampX = clamp(state.cutter.x, BOOK.x + 95, BOOK.x + BOOK.w - 95);
+        const stampY = clamp(state.cutter.y - 36, BOOK.y + 42, BOOK.y + BOOK.h - 42);
+
+        if (result.type === "direct" || result.type === "edge") {
+          const isDirect = result.type === "direct";
+          state.scores[state.activePlayer] += result.points;
+          if (isDirect) state.stats[state.activePlayer].direct++;
+          else state.stats[state.activePlayer].edge++;
+
+          state.consecutiveMisses = 0;
+          if (state.activePlayer === 1) state.aiConsecutiveHits++;
+          else state.aiConsecutiveHits = 0;
+
+          // Record outcome for the 10-page scorecard strip
+          state.pageOutcomes[state.pageIndex] = state.activePlayer === 0
+            ? (isDirect ? "direct" : "edge")
+            : "opp";
+
+          sound.playHit(isDirect);
+          updateHUD();
+
+          state.phase = "stamp";
+          state.stamp = {
+            x: stampX,
+            y: stampY,
+            text: isDirect ? "✓ DIRECT HIT! +2" : "✓ EDGE TOUCH! +1",
+            subtext: `${getPlayerDisplayName(state.activePlayer)} flips the page`,
+            color: activeColor.ink,
+            isHit: true,
+            shouldFlip: true,
+            timer: 0,
+            duration: 0.78
+          };
+        } else {
+          // Miss!
+          state.stats[state.activePlayer].misses++;
+          state.consecutiveMisses++;
+          state.aiConsecutiveHits = 0;
+          sound.playMiss();
+          updateHUD();
+
+          const breezeTriggered = state.consecutiveMisses >= 4;
+          if (breezeTriggered) {
+            state.pageOutcomes[state.pageIndex] = "breeze";
+          }
+
+          state.phase = "stamp";
+          state.stamp = {
+            x: stampX,
+            y: stampY,
+            text: breezeTriggered ? "BREEZE FLIPPED!" : "✗ MISS!",
+            subtext: breezeTriggered
+              ? "4 misses — onto next page"
+              : `Turn passes to ${getPlayerDisplayName(1 - state.activePlayer)}`,
+            color: "#8f3228",
+            isHit: false,
+            shouldFlip: breezeTriggered,
+            timer: 0,
+            duration: breezeTriggered ? 0.95 : 0.72
+          };
+        }
+      }
+
+      function advanceAfterStamp() {
+        const wasHit = state.stamp.isHit;
+        const shouldFlip = state.stamp.shouldFlip;
+        state.stamp = null;
+
+        if (!wasHit) {
+          // Pass turn to the other player
+          state.activePlayer = 1 - state.activePlayer;
+        }
+
+        if (shouldFlip) {
+          if (state.pageIndex >= 9) {
+            finishMatch();
+            return;
+          }
+          state.consecutiveMisses = 0;
+          const fromPage = textbook.pages[state.pageIndex];
+          const toPage = textbook.pages[state.pageIndex + 1];
+          state.phase = "flipping";
+          state.flip = { fromPage, toPage, progress: 0 };
+          sound.playPageFlip();
+        } else {
+          prepareTurn();
+        }
+      }
+
+      function finishMatch() {
+        state.screen = "end";
+        state.phase = "aim";
+        canvas.classList.remove("is-locked");
+        sound.playSchoolBell();
+
+        const p1Score = state.scores[0];
+        const p2Score = state.scores[1];
+        const p1Name = getPlayerDisplayName(0);
+        const p2Name = getPlayerDisplayName(1);
+        const rank = DevvitDailyService.computeRank(p1Score);
+
+        let streakInfo = DevvitDailyService.getStreakData();
+        if (state.mode === "duel") {
+          streakInfo = DevvitDailyService.recordDailyCompletion(textbook.dateInfo.isoDate, p1Score);
+        }
+
+        // Populate End-State Result Card
+        document.getElementById("resultRankStamp").textContent = rank;
+
+        let headline = "Class Tie!";
+        if (p1Score > p2Score) {
+          headline = state.mode === "duel" ? `You Beat ${p2Name}!` : "Player 1 Wins!";
+        } else if (p2Score > p1Score) {
+          headline = state.mode === "duel" ? `${p2Name} Edges Ahead` : "Player 2 Wins!";
+        }
+        document.getElementById("resultHeadline").textContent = headline;
+        document.getElementById("resultSub").textContent =
+          `${textbook.subject.name} • ${textbook.dateInfo.fullDate}`;
+
+        document.getElementById("endP1Name").textContent = p1Name;
+        document.getElementById("endP1Score").textContent = String(p1Score);
+        document.getElementById("endP1Detail").textContent =
+          `${state.stats[0].direct} direct • ${state.stats[0].edge} edge`;
+
+        document.getElementById("endP2Name").textContent = p2Name;
+        document.getElementById("endP2Score").textContent = String(p2Score);
+        document.getElementById("endP2Detail").textContent =
+          `${state.stats[1].direct} direct • ${state.stats[1].edge} edge`;
+
+        document.getElementById("oppLegendText").textContent =
+          state.mode === "duel" ? "Benchmate" : "Player 2";
+
+        document.getElementById("endStreakLabel").textContent =
+          streakInfo.streak > 0 ? `🔥 ${streakInfo.streak}-day streak` : "";
+
+        // Build 10-page visual result strip
+        const strip = document.getElementById("resultPageStrip");
+        strip.innerHTML = "";
+        for (let i = 0; i < 10; i++) {
+          const outcome = state.pageOutcomes[i] || "breeze";
+          const cell = document.createElement("div");
+          cell.className = `page-cell cell-${outcome}`;
+          cell.textContent = String(i + 1);
+          strip.appendChild(cell);
+        }
+
+        document.getElementById("switchModeBtn").textContent =
+          state.mode === "duel" ? "Try Pass & Play" : "Play Daily Duel";
+
+        updateStartStreakDisplay();
+        endOverlay.classList.remove("hidden");
+      }
+
+      /* =======================================================================
+         10. FIXED-TIMESTEP ANIMATION LOOP
+         ======================================================================= */
+      let lastTimestamp = 0;
+      let accumulator = 0;
+
+      function updateSimulation(dt) {
+        state.clock += dt;
+
+        if (state.bannerTimer > 0) {
+          state.bannerTimer -= dt;
+          if (state.bannerTimer <= 0) {
+            turnBanner.classList.remove("show");
+          }
+        }
+
+        if (state.screen !== "playing") return;
+
+        if (state.phase === "ai_aim" && state.aiAnim.plan) {
+          state.aiAnim.timer += dt;
+          if (state.aiAnim.timer >= 1.08) {
+            const p = state.aiAnim.plan;
+            launchSharpener(p.vx, p.vy, p.powerNorm);
+          }
+        } else if (state.phase === "sliding") {
+          const page = textbook.pages[state.pageIndex];
+          const bounced = stepCutterPhysics(state.cutter, page.obstacles);
+          if (bounced) {
+            sound.playBounce();
+          }
+          if (state.cutter.vx === 0 && state.cutter.vy === 0) {
+            resolveStoppedShot();
+          }
+        } else if (state.phase === "stamp" && state.stamp) {
+          state.stamp.timer += dt;
+          if (state.stamp.timer >= state.stamp.duration) {
+            advanceAfterStamp();
+          }
+        } else if (state.phase === "flipping" && state.flip) {
+          state.flip.progress += dt / 0.56;
+          if (state.flip.progress >= 1) {
+            state.pageIndex++;
+            state.flip = null;
+            prepareTurn();
+          }
+        }
+      }
+
+      function mainLoop(ts) {
+        if (!lastTimestamp) lastTimestamp = ts;
+        const frameDt = Math.min(0.05, (ts - lastTimestamp) / 1000);
+        lastTimestamp = ts;
+
+        accumulator += frameDt;
+        while (accumulator >= FIXED_DT) {
+          updateSimulation(FIXED_DT);
+          accumulator -= FIXED_DT;
+        }
+
+        renderScene();
+        requestAnimationFrame(mainLoop);
+      }
+
+      /* =======================================================================
+         11. RESPONSIVE CANVAS SIZING & UNIFIED POINTER INPUT (MOUSE + TOUCH)
+         ======================================================================= */
+      function resizeCanvas() {
+        const rect = stageWrap.getBoundingClientRect();
+        const availW = Math.max(260, rect.width);
+        const availH = Math.max(200, rect.height);
+        const targetRatio = LOGICAL_W / LOGICAL_H;
+
+        let cssW = availW;
+        let cssH = availW / targetRatio;
+        if (cssH > availH) {
+          cssH = availH;
+          cssW = availH * targetRatio;
+        }
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.style.width = `${Math.floor(cssW)}px`;
+        canvas.style.height = `${Math.floor(cssH)}px`;
+        canvas.width = Math.round(LOGICAL_W * dpr);
+        canvas.height = Math.round(LOGICAL_H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function clientToLogical(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
+          y: ((clientY - rect.top) / rect.height) * LOGICAL_H
+        };
+      }
+
+      function onPointerDown(e) {
+        if (state.screen !== "playing" || state.phase !== "aim") return;
+        if (state.mode === "duel" && state.activePlayer === 1) return;
+
+        sound.unlock();
+        const pt = clientToLogical(e.clientX, e.clientY);
+
+        // Allow grabbing the sharpener directly OR tapping anywhere in the bottom wooden launch rail
+        const distToCutter = Math.hypot(pt.x - state.cutter.x, pt.y - state.cutter.y);
+        const inLaunchStrip = pt.y >= LAUNCH.zoneTop && pt.y <= LOGICAL_H;
+        if (distToCutter > 64 && !inLaunchStrip) return;
+
+        // If tapping elsewhere along the bottom launch strip, smoothly reposition sharpener horizontally
+        if (distToCutter > 42 && inLaunchStrip) {
+          state.cutter.x = clamp(pt.x, LAUNCH.minX, LAUNCH.maxX);
+        }
+
+        state.showOnboardingHint = false;
+        state.drag.active = true;
+        state.drag.pointerId = e.pointerId;
+        state.drag.pullX = state.cutter.x;
+        state.drag.pullY = state.cutter.y;
+        state.drag.invalidForward = false;
+        canvas.classList.add("is-dragging");
+      }
+
+      function onPointerMove(e) {
+        if (!state.drag.active || e.pointerId !== state.drag.pointerId) return;
+        const pt = clientToLogical(e.clientX, e.clientY);
+        state.drag.pullX = pt.x;
+        state.drag.pullY = pt.y;
+        // Guard against dragging upward onto the page instead of pulling back
+        state.drag.invalidForward = pt.y < state.cutter.y - 14;
+      }
+
+      function onPointerUp(e) {
+        if (!state.drag.active || e.pointerId !== state.drag.pointerId) return;
+        state.drag.active = false;
+        state.drag.pointerId = null;
+        canvas.classList.remove("is-dragging");
+
+        if (state.drag.invalidForward) return;
+
+        const dx = state.cutter.x - state.drag.pullX;
+        const dy = state.cutter.y - state.drag.pullY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < LAUNCH.minPull) return; // Gentle cancel if barely moved
+
+        const clamped = Math.min(dist, LAUNCH.maxPull);
+        const speed = clamped * LAUNCH.powerScale;
+        const ang = Math.atan2(dy, dx);
+        launchSharpener(Math.cos(ang) * speed, Math.sin(ang) * speed, clamped / LAUNCH.maxPull);
+      }
+
+      canvas.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
+      window.addEventListener("resize", resizeCanvas);
+
+      /* =======================================================================
+         12. UI INITIALIZATION & BUTTON HANDLERS
+         ======================================================================= */
+      function showToast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add("show");
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => {
+          toastEl.classList.remove("show");
+        }, 2000);
+      }
+
+      function updateStartStreakDisplay() {
+        const s = DevvitDailyService.getStreakData();
+        document.getElementById("streakCountText").textContent =
+          `${s.streak} ${s.streak === 1 ? "day" : "days"}`;
+      }
+
+      function initStartScreen() {
+        document.getElementById("editionPill").textContent =
+          `${textbook.dateInfo.shortDate} • Edition #${textbook.dateInfo.editionNumber} • ${textbook.subject.name}`;
+        document.getElementById("dailyOpponentHint").textContent =
+          `Today's Benchmate: ${textbook.benchmate.username}`;
+        updateStartStreakDisplay();
+
+        const picker = document.getElementById("colorPickerRow");
+        picker.innerHTML = "";
+        SHARPENER_COLORS.forEach((col, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `color-choice ${idx === state.p1ColorIdx ? "selected" : ""}`;
+          btn.innerHTML = `
+            <span class="mini-cutter-preview" style="background:linear-gradient(180deg, ${col.light}, ${col.main})"></span>
+            <span class="color-name">${col.name}</span>
+          `;
+          btn.addEventListener("click", () => {
+            sound.unlock();
+            state.p1ColorIdx = idx;
+            picker.querySelectorAll(".color-choice").forEach((el, i) => {
+              el.classList.toggle("selected", i === idx);
+            });
+          });
+          picker.appendChild(btn);
+        });
+      }
+
+      document.getElementById("startDuelBtn").addEventListener("click", () => startMatch("duel"));
+      document.getElementById("startPassPlayBtn").addEventListener("click", () => startMatch("passplay"));
+
+      document.getElementById("rematchBtn").addEventListener("click", () => startMatch(state.mode));
+      document.getElementById("switchModeBtn").addEventListener("click", () => {
+        startMatch(state.mode === "duel" ? "passplay" : "duel");
+      });
+
+      document.getElementById("homeBtn").addEventListener("click", () => {
+        state.screen = "start";
+        state.phase = "aim";
+        state.drag.active = false;
+        hudBar.classList.add("is-hidden");
+        endOverlay.classList.add("hidden");
+        startOverlay.classList.remove("hidden");
+        turnBanner.classList.remove("show");
+      });
+
+      document.getElementById("soundToggleBtn").addEventListener("click", () => {
+        sound.unlock();
+        sound.setMuted(!sound.muted);
+        document.getElementById("soundOnIcon").style.display = sound.muted ? "none" : "block";
+        document.getElementById("soundOffIcon").style.display = sound.muted ? "block" : "none";
+      });
+
+      document.getElementById("copyScoreBtn").addEventListener("click", async () => {
+        const rank = DevvitDailyService.computeRank(state.scores[0]);
+        const comment = DevvitDailyService.buildShareableComment({
+          textbook,
+          mode: state.mode,
+          p1Score: state.scores[0],
+          p2Score: state.scores[1],
+          p2Name: getPlayerDisplayName(1),
+          rank,
+          pageOutcomes: state.pageOutcomes
+        });
+
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(comment);
+            showToast("Copied Reddit comment scorecard!");
+            return;
+          }
+        } catch (_) {
+          // Fallback below for restricted webview permissions
+        }
+
+        const ta = document.createElement("textarea");
+        ta.value = comment;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast("Copied Reddit comment scorecard!");
+        } catch (_) {
+          showToast("Scorecard ready — copy manually");
+        }
+        document.body.removeChild(ta);
+      });
+
+      /* =======================================================================
+         13. SMALL MATH & CANVAS UTILITIES
+         ======================================================================= */
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+      }
+
+      function easeInOutCubic(t) {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+
+      function easeOutBack(t) {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      function roundRectPath(c, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rad, y);
+        c.arcTo(x + w, y, x + w, y + h, rad);
+        c.arcTo(x + w, y + h, x, y + h, rad);
+        c.arcTo(x, y + h, x, y, rad);
+        c.arcTo(x, y, x + w, y, rad);
+        c.closePath();
+      }
+
+      /* =======================================================================
+         14. BOOTSTRAP ON WINDOW LOAD
+         ======================================================================= */
+      window.onload = () => {
+        buildDeskBuffer();
+        initStartScreen();
+        resizeCanvas();
+        requestAnimationFrame(mainLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
