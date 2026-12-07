@@ -1,0 +1,37 @@
+{
+  "name": "page-flick",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:devvit": "devvit playtest",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p src/client/tsconfig.json && tsc --noEmit -p src/server/tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "deploy": "npm run typecheck && npm run build && devvit upload",
+    "launch": "npm run deploy && devvit publish",
+    "login": "devvit login"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@devvit/start": "^0.15.6",
+    "@devvit/web": "^0.15.6",
+    "@hono/node-server": "^2.1.11",
+    "devvit": "^0.15.6",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

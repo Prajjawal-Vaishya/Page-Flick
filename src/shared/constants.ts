@@ -1,0 +1,73 @@
+import type { DiagramDefinition, SharpenerColor, SubjectInfo } from './types';
+
+export const LOGICAL_W = 860;
+export const LOGICAL_H = 600;
+export const FIXED_DT = 1 / 60;
+
+export const BOOK = {
+  x: 78,
+  y: 34,
+  w: 704,
+  h: 416,
+  spineX: 430,
+  leftPageX: 78,
+  rightPageX: 430,
+  pageW: 352,
+} as const;
+
+export const LAUNCH = {
+  y: 522,
+  minX: BOOK.x + 36,
+  maxX: BOOK.x + BOOK.w - 36,
+  zoneTop: 454,
+  maxPull: 128,
+  minPull: 16,
+  powerScale: 0.148,
+} as const;
+
+export const CUTTER_SIZE = {
+  w: 38,
+  h: 24,
+  hitRadius: 15.5,
+} as const;
+
+/**
+ * Linear scale (~sqrt(0.55) ≈ 0.742) producing an inner 55%-area Direct Hit bullseye core.
+ */
+export const DIRECT_CORE_LINEAR_RATIO = 0.742;
+
+export const SHARPENER_COLORS: SharpenerColor[] = [
+  { id: 'red', name: 'Crimson', main: '#d14338', light: '#ea685d', dark: '#962921', ink: '#b9382c' },
+  { id: 'blue', name: 'Cobalt', main: '#2c64b5', light: '#5389d8', dark: '#1d447f', ink: '#27589c' },
+  { id: 'yellow', name: 'Mustard', main: '#d89a23', light: '#f1be51', dark: '#9e6b10', ink: '#b67811' },
+  { id: 'mint', name: 'Mint', main: '#369476', light: '#5cc1a0', dark: '#226650', ink: '#28765c' },
+];
+
+export const SUBJECTS: SubjectInfo[] = [
+  { name: 'Science Textbook', header: 'CHAPTER 4 • NATURAL SCIENCES', coverTint: '#365445', coverSpine: '#243a2f' },
+  { name: 'Physics Textbook', header: 'CHAPTER 2 • LIGHT & MOTION', coverTint: '#324861', coverSpine: '#203144' },
+  { name: 'Geography Textbook', header: 'CHAPTER 7 • EARTH & MAPS', coverTint: '#594433', coverSpine: '#3d2d20' },
+  { name: 'Biology Textbook', header: 'CHAPTER 5 • LIVING WORLD', coverTint: '#3d5a3b', coverSpine: '#283d27' },
+  { name: 'Astronomy Textbook', header: 'CHAPTER 9 • SOLAR SYSTEM', coverTint: '#343b59', coverSpine: '#22273c' },
+  { name: 'Chemistry Textbook', header: 'CHAPTER 3 • LAB & MATTER', coverTint: '#5b3943', coverSpine: '#3d242c' },
+  { name: 'Geometry Textbook', header: 'CHAPTER 6 • SHAPES & SPACE', coverTint: '#48495c', coverSpine: '#2e2f3d' },
+];
+
+export const DIAGRAMS_CATALOG: DiagramDefinition[] = [
+  { id: 'volcano', shortName: 'Volcano', label: 'Fig. 1 — Stratovolcano', marginNote: 'imp. for exam!' },
+  { id: 'saturn', shortName: 'Saturn', label: 'Fig. 2 — Ringed Planet', marginNote: 'ice & rock rings' },
+  { id: 'microscope', shortName: 'Microscope', label: 'Fig. 3 — Optical Microscope', marginNote: 'adjust focus knob' },
+  { id: 'flask', shortName: 'Conical Flask', label: 'Fig. 4 — Conical Flask', marginNote: 'titration lab' },
+  { id: 'frog', shortName: 'Frog Diagram', label: 'Fig. 5 — Amphibian Study', marginNote: 'ch. 5 biology' },
+  { id: 'leaf', shortName: 'Leaf Venation', label: 'Fig. 6 — Leaf Venation', marginNote: 'reticulate veins' },
+  { id: 'atom', shortName: 'Atom Model', label: 'Fig. 7 — Bohr Atom Model', marginNote: 'valence shell!' },
+  { id: 'prism', shortName: 'Light Prism', label: 'Fig. 8 — Light Dispersion', marginNote: 'VIBGYOR beam' },
+  { id: 'amoeba', shortName: 'Amoeba', label: 'Fig. 9 — Amoeba under Lens', marginNote: 'pseudopodia' },
+  { id: 'compass', shortName: 'Compass Rose', label: 'Fig. 10 — Compass Rose', marginNote: 'magnetic north' },
+  { id: 'rocket', shortName: 'Rocket', label: 'Fig. 11 — Two-Stage Rocket', marginNote: 'escape velocity' },
+  { id: 'pyramid', shortName: 'Pyramid', label: 'Fig. 12 — Square Pyramid', marginNote: 'V = 1/3 b²h' },
+];
+
+export const FALLBACK_BOT_BENCHMATES = [
+  { username: 'Class_Monitor', title: 'Official Class Monitor', skill: 0.58 },
+];
