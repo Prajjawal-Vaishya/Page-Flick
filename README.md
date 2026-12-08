@@ -1,92 +1,133 @@
-# Page Flick ✏️📖
+<div align="center">
 
-**Page Flick** is a classroom trick-shot game built natively for Reddit with **Devvit Web**. Flick a pencil sharpener across an open textbook, bank shots off rulers and bouncy rubbers, account for wet-paper glide and the heavy binding, and earn your **Official Daily Grade**.
+<h1>📖 PAGE FLICK ✏️</h1>
 
-Built for **Reddit's Game of the Day Hackathon 2026** by **Squirtle Squad (Collision Mob)**.
+<p><strong>A daily classroom trick-shot challenge. Flick smart. Bank cleaner. Earn your grade.</strong></p>
 
-## How to Play
+<p>
+  <img alt="Reddit Devvit" src="https://img.shields.io/badge/BUILT%20FOR-REDDIT%20DEVVIT-FF4500?style=for-the-badge&logo=reddit&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/CLIENT-TYPESCRIPT-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/UI-REACT-149ECA?style=for-the-badge&logo=react&logoColor=white">
+  <img alt="Canvas 2D" src="https://img.shields.io/badge/ENGINE-CANVAS%202D-5B8068?style=for-the-badge">
+</p>
 
-1. Select **Open Textbook** on the Reddit feed card to open the full game.
-2. Press and drag on the desk to aim and set power, then release to flick. A drag of less than `14px` cancels the shot without using a turn.
-3. Land the sharpener on a page illustration:
-   - **Direct Hit:** the sharpener settles inside the illustration's inner 55%-area core for `+2` points (`+3` during Topper Exam Period).
-   - **Edge Touch:** the sharpener overlaps the illustration's outer frame for `+1` point.
-   - **Miss:** `0` points. In Daily Duel and Endless Exam, a miss lets you leave a preset margin stamp for later players.
+<p><em>Built for Reddit's Game of the Day Hackathon 2026 by<br><strong>Squirtle Squad (Collision Mob)</strong></em></p>
 
-On portrait phones, the expanded game rotates into a landscape layout and maps touch coordinates back to the game canvas.
+<p>
+  <a href="#-the-shot">How to play</a> ·
+  <a href="#-choose-your-challenge">Game modes</a> ·
+  <a href="#-daily-desk-conditions">Daily twists</a> ·
+  <a href="#-the-reddit-classroom">Reddit features</a> ·
+  <a href="#-run-it-locally">Development</a>
+</p>
 
-## Game Modes
+</div>
 
-- **Daily Textbook Duel:** Play a shared, UTC-seeded 10-page textbook against a selectable Classroom AI. The server may also provide a Redditor's recorded ghost run from the current day; when there is no suitable run, the opponent falls back to Classroom AI. Your first completed duel of the UTC day locks your Official Daily Grade. Rematches remain available.
-- **Endless Exam:** Play an infinite sequence of escalating pages across **Warm-up**, **Classwork**, **Exam Mode**, and **Topper Zone**. A miss ends the run. Scores compete for the daily subreddit leaderboard and **Today's Class Monitor**.
-- **Pass & Play:** Take turns in a local two-player match on one device.
+---
 
-### Classroom AI Ladder
+> [!NOTE]
+> Every UTC edition is a shared textbook: the same daily seed, twist, and page puzzle for the whole class.
 
-| Difficulty | Opponent | Style |
-| --- | --- | --- |
-| Easy | 📖 **Front Bencher** | Favors straight shots and wider aim variation. |
-| Mid | 📐 **Class Topper** | Balances precision with occasional rubber bank shots. |
-| Hard | 👑 **Backbencher** | Searches a larger shot set, accounts for wet paper and obstacles, and favors direct hits and bank shots. |
+## 🎯 The Shot
 
-The AI evaluates candidate trajectories through the same deterministic physics simulation used by gameplay.
+Open the textbook from its Reddit feed card. Press and drag on the desk to aim and set power, then release to flick. Pulling less than **14 px** cancels the shot without spending a turn.
 
-## Daily Twists and Page Formations
+| Landing | Grade | What counts |
+| :--- | :---: | :--- |
+| 🎯 **Direct Hit** | **+2** · **+3 on Topper Exam Period** | The sharpener settles inside the illustration's inner 55%-area core. |
+| 🟨 **Edge Touch** | **+1** | The sharpener overlaps the illustration's outer frame. |
+| 💨 **Miss** | **0** | Misses pass or end the turn by mode; a preset margin stamp can be left for later players. |
 
-The textbook and twist are seeded by the UTC date, so players on the same edition share the same daily setup.
+<details>
+<summary><strong>📱 Playing on a phone?</strong></summary>
 
-- 💧 **Water Stain Period:** Wet zones use paper friction `0.984` rather than dry-paper friction `0.925`, allowing longer glides.
-- 📐 **Geometry Scale Period:** Angled wooden rulers and side rubbers create bank-shot routes.
-- 📕 **Heavy Spine Period:** A stronger, wider center crease bends trajectories toward the binding.
-- 📝 **Topper Exam Period:** Backboard and scale-shield puzzles dominate; Direct Hits are worth `+3`.
+On portrait phones, the expanded game rotates into a full-screen landscape layout. Touch coordinates are remapped to the game canvas.
 
-Five deterministic formations build on those twists: **Open Page**, **Scale Shield**, **Backboard Bank**, **Angled Ruler Bank**, and **Wet-Skid Backboard**.
+</details>
 
-## Reddit Features
+## 🏁 Choose Your Challenge
 
-- **Reddit identity and avatars:** Uses `reddit.getCurrentUser()` and Snoovatar URLs for player identity.
-- **Ghost runs and leaderboard:** Stores daily Duel runs and Endless scores in Redis; the current top Endless player appears as **Today's Class Monitor**.
-- **Official grades:** Saves each Redditor's first completed Daily Duel grade per UTC day.
-- **Community margin stamps:** Choose from five preset doodles after a miss. Stamps and page marks are stored per edition and page for other players.
-- **User flairs:** Awards and applies subreddit flairs for milestones:
-  - `📖 Front Bencher` — complete a match
-  - `🔥 3-Day Attendance` — maintain a three-day UTC play streak
-  - `📐 Class Topper` — reach Page 5+ in Endless Exam or defeat Mid AI
-  - `👑 Backbencher` — reach Page 10+ in Endless Exam or defeat Hard AI
-- **Scorecard comments:** Posts a spoiler-free scorecard and thread challenge with `reddit.submitComment` as the user. If direct posting is unavailable, the UI offers a copy fallback.
-- **Daily post automation:** A UTC-midnight Devvit scheduler creates the daily textbook post. Moderators can also publish one from the subreddit menu; an install trigger can create the current day's post if one has not been made.
+| Mode | The challenge | Your classroom legacy |
+| :--- | :--- | :--- |
+| 📚 **Daily Textbook Duel** | A shared, UTC-seeded ten-page book against a selectable Classroom AI. A Redditor ghost run can step in when one is available. | Your first completed Duel of the UTC day locks your **Official Daily Grade**. Rematches stay open. |
+| ♾️ **Endless Exam** | An infinite run through **Warm-up → Classwork → Exam Mode → Topper Zone**. One miss ends the run. | Climb today's subreddit leaderboard and claim **Class Monitor**. |
+| 👫 **Pass & Play** | A local two-player tabletop duel on one device. | Challenge the person next to you—no matchmaking required. |
 
-## Project Structure
+### 🧠 Pick Your Rival
+
+| Level | Persona | Shot personality |
+| :---: | :--- | :--- |
+| EASY | 📖 **Front Bencher** | Straight-shot attempts with wider aim variation. |
+| MID | 📐 **Class Topper** | Balanced precision and occasional rubber banks. |
+| HARD | 👑 **Backbencher** | Simulates more candidates, reads wet-paper glide, and hunts direct hits and bank shots. |
+
+All three rivals use the same deterministic physics simulation as the player.
+
+## 🧭 Daily Desk Conditions
+
+The UTC edition rotates one deterministic physics twist. Five page formations combine with those conditions to make new routes.
+
+| Period | What changes |
+| :--- | :--- |
+| 💧 **Water Stain** | Wet-paper friction is `0.984` vs. `0.925` on dry paper, so the sharpener glides farther. |
+| 📐 **Geometry Scale** | Angled wooden rulers and side rubbers open Carrom-style bank routes. |
+| 📕 **Heavy Spine** | The stronger, wider binding crease bends cross-page shots toward the gutter. |
+| 📝 **Topper Exam** | Guarded scale and backboard puzzles dominate; Direct Hits are worth `+3`. |
+
+<p align="center">
+  <strong>OPEN PAGE</strong>　→　<strong>SCALE SHIELD</strong>　→　<strong>BACKBOARD BANK</strong><br>
+  ↘　<strong>ANGLED RULER BANK</strong>　→　<strong>WET-SKID BACKBOARD</strong>
+</p>
+
+## 🧡 The Reddit Classroom
+
+| Feature | What it brings to the desk |
+| :--- | :--- |
+| 👤 **Reddit identity** | `reddit.getCurrentUser()` and Snoovatar URLs power player identity and avatars. |
+| 👻 **Ghost runs** | Daily Duel runs are saved in Redis and can become another player's asynchronous opponent. |
+| 🏆 **Endless leaderboard** | Daily scores rank players and put the current #1 on the cover as **Today's Class Monitor**. |
+| 📝 **Official Daily Grade** | The first completed Daily Duel grade is saved for each Redditor and UTC day. |
+| ✏️ **Margin stamps** | Five preset doodles and page marks decorate the shared edition for later players. |
+| 🏷️ **Subreddit flairs** | Milestones award Front Bencher, 3-Day Attendance, Class Topper, and Backbencher. |
+| 💬 **Scorecard comments** | `reddit.submitComment` posts a spoiler-free result and thread challenge as the user, with a copy fallback. |
+| 🗓️ **Daily posts** | A UTC-midnight scheduler, moderator menu action, and install trigger create the daily textbook post. |
+
+## 🗺️ Under the Cover
 
 ```text
-├── devvit.json                     # Devvit entrypoints, permissions, menu, scheduler and install trigger
+Page-Flick/
+├── devvit.json                     # Feed/game entrypoints, permissions and daily automation
 ├── src/
-│   ├── shared/                     # Deterministic game rules, physics, data contracts and generators
-│   ├── client/                     # React feed card, expanded UI, canvas engine and API client
-│   └── server/                     # Hono routes and Reddit/Redis services
+│   ├── shared/                     # Seeded textbook, physics, AI, rules and API types
+│   ├── client/                     # React views, Canvas game engine, rendering and audio
+│   └── server/                     # Hono API, Reddit integration and Redis persistence
 └── tests/                           # Vitest unit and API tests
 ```
 
-See [Technical Documentation](./Technical%20Documentation.md) for runtime, API, physics, and storage details, and [Concept Documentation](./Concept%20Documentation.md) for the player experience and design.
+<p align="center">
+  <a href="./Technical%20Documentation.md"><strong>⚙️ Technical Documentation</strong></a>
+  &nbsp;·&nbsp;
+  <a href="./Concept%20Documentation.md"><strong>🎨 Game Concept</strong></a>
+</p>
 
-## Local Development
+## 🚀 Run It Locally
 
 ### Requirements
 
-- Node.js `>=24.0.0` (as declared in `package.json`)
+- Node.js `>=24.0.0` (the version range declared in `package.json`)
 - Devvit CLI and a Reddit developer account for Reddit playtesting and uploads
 
-### Setup and checks
+### Install, play, verify
 
 ```bash
 npm install
-npm run dev          # Standalone browser preview; uses localStorage fallback
+npm run dev          # Standalone browser preview with localStorage fallback
 npm run typecheck    # Client, server and test TypeScript projects
 npm test             # Vitest suite
 npm run build        # Production client and server bundles
 ```
 
-### Reddit playtest and upload
+### Take it to Reddit
 
 ```bash
 npx devvit playtest
@@ -94,4 +135,10 @@ npx devvit upload
 npx devvit install r/<YourSubredditName>
 ```
 
-The package also provides `npm run dev:devvit` as a playtest shortcut. Follow the hackathon or deployment instructions for the target subreddit before installing or publishing a build.
+`npm run dev:devvit` is also available as a playtest shortcut. Follow the relevant hackathon or deployment instructions before installing or publishing a build.
+
+---
+
+<div align="center">
+<sub>Built with pencil shavings, deterministic physics, and a suspiciously bouncy eraser. ✏️📐</sub>
+</div>

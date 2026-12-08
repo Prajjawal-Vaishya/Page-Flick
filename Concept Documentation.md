@@ -1,126 +1,136 @@
-# Page Flick — Game Concept
+<div align="center">
 
-## Overview
+<h1>🎨 Page Flick · Game Concept</h1>
+
+<p><strong>A school desk. An open textbook. One perfect bank shot.</strong></p>
+
+<p><a href="./README.md">← Project README</a>　·　<a href="./Technical%20Documentation.md">Technical Guide →</a></p>
+
+</div>
+
+---
+
+## 📖 The Big Idea
 
 **Page Flick** turns a familiar classroom desk into a daily trick-shot
-challenge. Players pull back a plastic pencil sharpener and flick it across an
-open textbook, aiming for its illustrations while navigating rulers, rubber
-erasers, water stains, and the binding crease.
+challenge. Pull back a plastic pencil sharpener and flick it across an open
+textbook, steering around rulers, rubber erasers, water stains, and the binding
+crease.
 
-| Aspect | Design |
-| --- | --- |
-| Genre | Casual physics arcade |
-| Platform | Reddit, built with Devvit Web |
-| Modes | Daily Duel, Endless Exam, and local Pass & Play |
-| Input | Pointer and touch |
-| Daily board | Ten deterministic textbook pages, shared by UTC edition |
+| 🕹️ Genre | 📍 Platform | 🧑‍🤝‍🧑 Modes | 📅 Daily board |
+| :--- | :--- | :--- | :--- |
+| Casual physics arcade | Reddit · Devvit Web | Daily Duel, Endless Exam, Pass & Play | 10 shared UTC-seeded pages |
 
-## Player experience
+> **Design promise:** one-touch-to-learn flicking, with enough physics and
+> puzzle variety to make every page feel like a new classroom challenge.
 
-The game pairs tactile flicking with the visual language of a school notebook:
-paper diagrams, pencil marks, playful classroom personas, and a book that
-changes from open pages to a leaderboard cover. A shot is easy to understand,
-but power, friction, obstacle angles, and the spine make the route matter.
+## 🔁 The Player Loop
 
-The core loop is:
+```mermaid
+flowchart LR
+  Open["Open today's book"] --> Mode{"Choose a mode"}
+  Mode --> Duel["Daily Duel"]
+  Mode --> Endless["Endless Exam"]
+  Mode --> Local["Pass & Play"]
+  Duel --> Aim["Pull back and aim"]
+  Endless --> Aim
+  Local --> Aim
+  Aim --> Shot["Release the sharpener"]
+  Shot --> Landing{"Where does it land?"}
+  Landing -- "Inner core" --> Direct["Direct Hit · +2 / +3"]
+  Landing -- "Outer frame" --> Edge["Edge Touch · +1"]
+  Landing -- "Miss" --> Miss["Miss · 0"]
+  Direct --> Next["Turn / page / result"]
+  Edge --> Next
+  Miss --> Stamp["Optional margin stamp"]
+  Stamp --> Next
+  Next --> Aim
+```
 
-1. Open the day's textbook from its Reddit feed card.
-2. Choose a mode and, for Daily Duel, an AI difficulty.
-3. Pull back on the desk to aim and set power; release to flick.
-4. Score on an illustration, or miss and pass/finish the turn according to
-   the mode.
-5. Continue through the pages, then review the grade, scorecard, leaderboard,
-   and optional community interactions.
+### ✨ The moment of impact
 
-### Shot outcomes
+| Outcome | Score | Feeling |
+| :--- | :---: | :--- |
+| 🎯 **Direct Hit** | **+2** · **+3 on Topper Exam Period** | The sharpener settles inside the illustration's inner 55%-area core. |
+| 🟨 **Edge Touch** | **+1** | A satisfying graze along the illustration frame. |
+| 💨 **Miss** | **0** | The page wins this round; leave a preset doodle for the next player. |
 
-| Outcome | Points | Result |
-| --- | ---: | --- |
-| Direct Hit | 2, or 3 during Topper Exam Period | The sharpener settles in the inner 55%-area illustration core. |
-| Edge Touch | 1 | The sharpener overlaps the outer illustration. |
-| Miss | 0 | The shot lands elsewhere; players can leave a preset margin stamp on supported Reddit sessions. |
+A pull shorter than **14 px** cancels without spending a shot. The tactile
+design comes from momentum, friction, spin, bouncing stationery, page turns,
+and synthesized sound—not from complicated controls.
 
-A pull shorter than `14px` cancels without spending a shot. On portrait
-phones, the expanded experience rotates to landscape while keeping touch input
-aligned with the game surface.
+## 🏫 Three Ways to Play
 
-## Game modes
+| Mode | The session | The payoff |
+| :--- | :--- | :--- |
+| 📚 **Daily Textbook Duel** | Face a selected Classroom AI on today's shared ten-page edition. A Redditor ghost run can provide an asynchronous rival when available. | Your first completed Duel submitted that UTC day locks your **Official Daily Grade**: `A+`, `A`, `B`, `C`, or `Detention`. Play again without changing the grade. |
+| ♾️ **Endless Exam** | Push through generated pages and four escalating stages: **Warm-up → Classwork → Exam Mode → Topper Zone**. A miss ends the run. | Chase today's leaderboard and become **Class Monitor**. |
+| 👫 **Pass & Play** | Two players alternate turns on the same device. | A quick, local tabletop duel—no online matchmaking needed. |
 
-### Daily Textbook Duel
+### 🧠 The Classroom AI Ladder
 
-The daily Duel uses the same ten-page, UTC-seeded edition for everyone. Pick
-Easy, Mid, or Hard Classroom AI. When an eligible Redditor ghost run is
-available, it can provide the opponent's recorded shots; otherwise the game
-uses the Classroom AI. This is asynchronous competition, not live matchmaking.
+| Rank | Persona | Personality |
+| :--- | :--- | :--- |
+| EASY · 📖 | **Front Bencher** | Tries straight shots; broad aim variation keeps the game forgiving. |
+| MID · 📐 | **Class Topper** | Balances precision with occasional rubber-bank geometry. |
+| HARD · 👑 | **Backbencher** | Searches a broader set of shots, accounts for wet paper, and pursues direct hits and banks. |
 
-The first completed Duel submitted during a UTC day locks the player's
-**Official Daily Grade** on the book and scorecard. The grade is one of `A+`,
-`A`, `B`, `C`, or `Detention`. Players can still replay the edition, but later
-results do not replace that official grade.
+The personalities come from shot planning and variation, not separate physics:
+the player, AI, and ghost replays share the same simulation.
 
-### Endless Exam
+## 🌦️ The Desk Changes Every Day
 
-Endless Exam generates a new deterministic page as the run progresses. Its
-four stages are **Warm-up**, **Classwork**, **Exam Mode**, and **Topper Zone**.
-A miss ends the run; players compare their score and furthest page on the
-daily subreddit leaderboard. The highest-ranked player is **Today's Class
-Monitor**.
+Each UTC edition pairs a deterministic twist with five formations. Because the
+daily setup is seeded, players solve the same board rather than a separately
+randomized one.
 
-### Pass & Play
+| Daily period | The classroom twist |
+| :--- | :--- |
+| 💧 **Water Stain** | Wet patches reduce friction and reward more measured flicks. |
+| 📐 **Geometry Scale** | Angled scales and side rubbers open bank-shot paths. |
+| 📕 **Heavy Spine** | The binding crease pulls cross-page trajectories toward the gutter. |
+| 📝 **Topper Exam** | Guarded scale/backboard puzzles feature prominently; Direct Hits gain a point. |
 
-Two players take turns on one device in a local tabletop duel. It uses the
-ten-page format without online matchmaking.
+| Formation | Puzzle idea |
+| :--- | :--- |
+| **Open Page** | Learn the line to the target. |
+| **Scale Shield** | A ruler blocks the easy direct approach. |
+| **Backboard Bank** | Rebound off a bouncy rubber to reach the illustration. |
+| **Angled Ruler Bank** | Read the diagonal obstacle and route around it. |
+| **Wet-Skid Backboard** | Combine wet lanes, guarded targets, and rebound angles. |
 
-### Classroom AI ladder
+## 🧡 A Shared Classroom on Reddit
 
-- **📖 Front Bencher (Easy):** takes straight-shot approaches with broader aim
-  variation.
-- **📐 Class Topper (Mid):** balances accuracy with occasional rubber banks.
-- **👑 Backbencher (Hard):** searches more candidate shots, accounts for wet
-  paper, and pursues direct hits and bank routes.
+```mermaid
+flowchart LR
+  Player["Player completes a run"] --> Duel["Duel ghost run"]
+  Player --> Endless["Endless score"]
+  Player --> Mark["Page mark / margin stamp"]
+  Duel --> NextPlayer["Next players"]
+  Endless --> Cover["Daily leaderboard + Class Monitor"]
+  Mark --> NextPlayer
+  NextPlayer --> Book["A more lived-in shared textbook"]
+  Cover --> Book
+```
 
-The personas are expressed through shot selection and variation, not different
-physics: all simulated shots use the same game model.
-
-## Daily puzzle design
-
-Each UTC edition combines a rotating **Daily Period Twist** with one of five
-page formations. The twist changes the routes and surfaces players must read:
-
-- **Water Stain Period:** wet patches reduce friction and reward more measured
-  flicks.
-- **Geometry Scale Period:** angled scales and rubbers encourage bank shots.
-- **Heavy Spine Period:** a stronger, wider gutter crease pulls cross-page
-  shots toward the binding.
-- **Topper Exam Period:** guarded backboard puzzles feature more prominently,
-  and Direct Hits score an extra point.
-
-The formations introduce different spatial problems: **Open Page** teaches
-the basic target, **Scale Shield** blocks direct approaches, **Backboard Bank**
-rewards rebounds, **Angled Ruler Bank** makes the side route important, and
-**Wet-Skid Backboard** combines obstacles with slippery approach lanes.
-
-The daily subject, page layouts, and obstacle positions are generated
-deterministically from the UTC edition, so the challenge is shared rather than
-randomized separately for each player.
-
-## Community loop
-
-Reddit features make individual runs part of a shared classroom:
-
-- Recorded Duel runs can appear as ghost opponents for other players.
-- Endless results populate the daily leaderboard and identify the Class
-  Monitor.
-- A first completed Duel locks a shareable Official Daily Grade.
-- After a miss, players can select from five preset margin stamps. Community
-  marks and stamps decorate the page for subsequent players.
-- Milestone flairs reward match completion, attendance streaks, Endless
-  progress, and defeating higher AI levels.
-- A one-tap scorecard can post a spoiler-free result and challenge to the
+- **Ghost rivals** let a player's recorded Duel shots become another player's
+  asynchronous opponent.
+- **Endless rankings** surface the daily leaderboard leader on the book cover.
+- **Community marks and stamps** add classroom personality to pages for later
+  players.
+- **Milestone flairs** recognize attendance, match completion, and advanced
+  AI or Endless achievements.
+- **Scorecard comments** carry a spoiler-free result and challenge into the
   current Reddit thread.
-- A UTC scheduler, install trigger, and moderator menu support daily textbook
-  post creation.
+- **Daily post automation** gives the subreddit a fresh textbook through the
+  UTC scheduler, moderator menu, or install trigger.
 
-These features complement the tactile solo play; they do not turn the game
-into real-time multiplayer. Pass & Play remains local, and Reddit-dependent
-features require an appropriate Reddit session.
+> **Not real-time multiplayer:** Daily Duel uses AI or recorded ghost runs;
+> Pass & Play stays local. Reddit-dependent features require an appropriate
+> Reddit session.
+
+---
+
+<div align="center">
+<sub>Make the shot. Leave your mark. See you next period. 📖✏️</sub>
+</div>
