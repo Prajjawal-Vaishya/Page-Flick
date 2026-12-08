@@ -1,12 +1,16 @@
 import { Hono } from 'hono';
 import { context } from '@devvit/web/server';
+import { ENDLESS_REVIVE_COST, isValidCutterId } from '../../shared/economy';
 import { getUTCDateInfo } from '../../shared/prng';
 import { getMarginStampText, isValidMarginStampId } from '../../shared/stamps';
 import { getDailyTwist } from '../../shared/textbook';
 import type {
   AiDifficulty,
+  EndlessReviveResponse,
   InitResponse,
   MarginStampResponse,
+  ShopCutterRequest,
+  ShopCutterResponse,
   SubmitCommentRequest,
   SubmitCommentResponse,
   SubmitDuelRequest,
@@ -21,6 +25,7 @@ import {
 import {
   addMarginStamp,
   buildGuestProfile,
+  equipCutterForUser,
   getActivePlayersToday,
   getDailyGhostForUser,
   getEndlessLeaderboard,
@@ -28,6 +33,8 @@ import {
   getOrCreateUserProfile,
   getPageCommunityData,
   markActivePlayerToday,
+  purchaseCutterForUser,
+  purchaseEndlessReviveForUser,
   recordPassPlayMatch,
   saveDuelRunAndUpdateProfile,
   saveEndlessRunAndUpdateProfile,
@@ -122,7 +129,7 @@ apiRoutes.post('/duel/submit', async (c) => {
   const difficulty: AiDifficulty =
     body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'mid';
 
-  const { profile, flairUpdate, officialGrade, officialGradeLockedNow } =
+  const { profile, flairUpdate, coinsEarned, officialGrade, officialGradeLockedNow } =
     await saveDuelRunAndUpdateProfile({
       isoDate,
       username: identity.username,
@@ -152,6 +159,7 @@ apiRoutes.post('/duel/submit', async (c) => {
       ...flairUpdate,
       appliedToSubreddit,
     },
+    coinsEarned,
     officialGrade,
     officialGradeLockedNow,
     classMonitor: endless.classMonitor,
@@ -170,7 +178,7 @@ apiRoutes.post('/passplay/submit', async (c) => {
   const isoDate =
     typeof body?.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
 
-  const { profile, flairUpdate } = await recordPassPlayMatch({
+  const { profile, flairUpdate, coinsEarned } = await recordPassPlayMatch({
     isoDate,
     username: identity.username,
     snoovatarUrl: identity.snoovatarUrl,
@@ -193,6 +201,7 @@ apiRoutes.post('/passplay/submit', async (c) => {
       ...flairUpdate,
       appliedToSubreddit,
     },
+    coinsEarned,
     classMonitor: endless.classMonitor,
     endlessLeaderboard: endless.entries,
   };
@@ -217,7 +226,7 @@ apiRoutes.post('/endless/submit', async (c) => {
   const maxPageReached = Math.max(1, Math.min(200, Math.floor(body.maxPageReached ?? pagesCleared + 1)));
   const directHits = Math.max(0, Math.min(200, Math.floor(body.directHits ?? 0)));
 
-  const { profile, flairUpdate } = await saveEndlessRunAndUpdateProfile({
+  const { profile, flairUpdate, coinsEarned } = await saveEndlessRunAndUpdateProfile({
     isoDate,
     username: identity.username,
     snoovatarUrl: identity.snoovatarUrl,
@@ -245,10 +254,93 @@ apiRoutes.post('/endless/submit', async (c) => {
       ...flairUpdate,
       appliedToSubreddit,
     },
+    coinsEarned,
     classMonitor: endless.classMonitor,
     endlessLeaderboard: endless.entries,
   };
   return c.json(response);
+});
+
+apiRoutes.post('/endless/revive', async (c) => {
+  const identity = await getCurrentRedditIdentity();
+  if (!identity.isLoggedIn || !identity.username) {
+    return c.json<EndlessReviveResponse>(
+      { ok: false, cost: ENDLESS_REVIVE_COST, error: 'Sign in to Reddit to use Extra Chance' },
+      401,
+    );
+  }
+
+  const result = await purchaseEndlessReviveForUser({
+    username: identity.username,
+    snoovatarUrl: identity.snoovatarUrl,
+  });
+
+  if (!result.ok || !result.profile) {
+    return c.json<EndlessReviveResponse>(
+      { ok: false, cost: ENDLESS_REVIVE_COST, error: result.error ?? 'Unable to revive' },
+      400,
+    );
+  }
+
+  return c.json<EndlessReviveResponse>({
+    ok: true,
+    cost: ENDLESS_REVIVE_COST,
+    profile: result.profile,
+  });
+});
+
+apiRoutes.post('/shop/buy', async (c) => {
+  const identity = await getCurrentRedditIdentity();
+  if (!identity.isLoggedIn || !identity.username) {
+    return c.json<ShopCutterResponse>(
+      { ok: false, error: 'Sign in to Reddit to unlock custom cutters' },
+      401,
+    );
+  }
+
+  const body = await c.req.json<Partial<ShopCutterRequest>>().catch(() => null);
+  if (!body || !isValidCutterId(body.cutterId)) {
+    return c.json<ShopCutterResponse>({ ok: false, error: 'Invalid cutterId' }, 400);
+  }
+
+  const result = await purchaseCutterForUser({
+    username: identity.username,
+    snoovatarUrl: identity.snoovatarUrl,
+    cutterId: body.cutterId,
+  });
+
+  if (!result.ok || !result.profile) {
+    return c.json<ShopCutterResponse>({ ok: false, error: result.error }, 400);
+  }
+
+  return c.json<ShopCutterResponse>({ ok: true, profile: result.profile });
+});
+
+apiRoutes.post('/shop/equip', async (c) => {
+  const identity = await getCurrentRedditIdentity();
+  if (!identity.isLoggedIn || !identity.username) {
+    return c.json<ShopCutterResponse>(
+      { ok: false, error: 'Sign in to Reddit to equip cutters' },
+      401,
+    );
+  }
+
+  const body = await c.req.json<Partial<ShopCutterRequest>>().catch(() => null);
+  if (!body || !isValidCutterId(body.cutterId)) {
+    return c.json<ShopCutterResponse>({ ok: false, error: 'Invalid cutterId' }, 400);
+  }
+
+  const result = await equipCutterForUser({
+    username: identity.username,
+    snoovatarUrl: identity.snoovatarUrl,
+    cutterId: body.cutterId,
+  });
+
+  if (!result.ok || !result.profile) {
+    return c.json<ShopCutterResponse>({ ok: false, error: result.error }, 400);
+  }
+
+  return c.json<ShopCutterResponse>({ ok: true, profile: result.profile });
 });
 
 apiRoutes.post('/margin-stamp', async (c) => {

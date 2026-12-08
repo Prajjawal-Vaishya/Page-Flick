@@ -82,7 +82,7 @@ function SplashCard() {
                   <AvatarBadge snoovatarUrl={user.snoovatarUrl} username={user.displayName} size={22} />
                   <span>
                     <strong>{user.displayName}</strong>
-                    {flair ? ` • ${flair.text}` : ''} • 🔥 {user.currentStreak}d
+                    {flair ? ` • ${flair.text}` : ''} • 🪙 {user.pocketMoney} • 🔥 {user.currentStreak}d
                   </span>
                 </>
               )}

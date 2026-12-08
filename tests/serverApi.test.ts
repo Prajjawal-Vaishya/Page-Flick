@@ -245,4 +245,78 @@ describe('Reddit Connect Server API v0.2.0', () => {
       runAs: 'USER',
     });
   });
+
+  it('grants 50 🪙 starter Pocket Money, rewards match coins, unlocks cutters, and supports Endless Extra Chance revive', async () => {
+    // 1. Legacy account missing pocketMoney is hydrated with 50 🪙 starter grant
+    mocks.hashStore.set(
+      'pf:user:alicescholar',
+      new Map([
+        ['username', 'AliceScholar'],
+        ['matchesPlayed', '2'],
+      ]),
+    );
+
+    const init = await (await app.request('/api/init')).json();
+    expect(init.currentUser.pocketMoney).toBe(50);
+    expect(init.currentUser.unlockedCutters).toEqual(['classic']);
+    expect(init.currentUser.equippedCutterId).toBe('classic');
+
+    // 2. Purchasing 60 🪙 Brass cutter fails at 50 🪙
+    const failBuy = await app.request('/api/shop/buy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cutterId: 'brass' }),
+    });
+    expect(failBuy.status).toBe(400);
+
+    // 3. Winning Mid Duel (+14*3=42 pts, +25 Mid win, +60 2 flairs = +127 🪙) -> 177 🪙 total
+    const duelRes = await app.request('/api/duel/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        isoDate: init.dateInfo.isoDate,
+        score: 14,
+        opponentScore: 10,
+        difficulty: 'mid',
+        colorIdx: 0,
+        shots: [],
+        marks: [],
+      }),
+    });
+    const duelBody = await duelRes.json();
+    expect(duelBody.coinsEarned.total).toBe(42 + 25 + 60);
+    expect(duelBody.profile.pocketMoney).toBe(177);
+
+    // 4. Buy & equip Brass Geometry Wedge (-60 🪙 -> 117 🪙)
+    const buyBrass = await app.request('/api/shop/buy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cutterId: 'brass' }),
+    });
+    expect(buyBrass.status).toBe(200);
+    const brassBody = await buyBrass.json();
+    expect(brassBody.profile.pocketMoney).toBe(117);
+    expect(brassBody.profile.unlockedCutters).toContain('brass');
+    expect(brassBody.profile.equippedCutterId).toBe('brass');
+
+    // 5. Switch back to classic without charge
+    const equipClassic = await app.request('/api/shop/equip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cutterId: 'classic' }),
+    });
+    expect(equipClassic.status).toBe(200);
+    expect((await equipClassic.json()).profile.equippedCutterId).toBe('classic');
+
+    // 6. Use Endless Extra Chance (-40 🪙 -> 77 🪙)
+    const reviveRes = await app.request('/api/endless/revive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isoDate: init.dateInfo.isoDate }),
+    });
+    expect(reviveRes.status).toBe(200);
+    const reviveBody = await reviveRes.json();
+    expect(reviveBody.cost).toBe(40);
+    expect(reviveBody.profile.pocketMoney).toBe(77);
+  });
 });

@@ -4,12 +4,13 @@ import { AvatarBadge } from './AvatarBadge';
 
 interface HudBarProps {
   hud: HudSnapshot;
+  pocketMoney: number;
   onToggleSound: () => void;
   onOpenLeaderboard: () => void;
   onReturnHome: () => void;
 }
 
-export function HudBar({ hud, onToggleSound, onOpenLeaderboard, onReturnHome }: HudBarProps) {
+export function HudBar({ hud, pocketMoney, onToggleSound, onOpenLeaderboard, onReturnHome }: HudBarProps) {
   const hidden = hud.screen !== 'playing';
   const isEndless = hud.mode === 'endless';
   const aiCfg = AI_DIFFICULTIES[hud.aiDifficulty];
@@ -68,6 +69,9 @@ export function HudBar({ hud, onToggleSound, onOpenLeaderboard, onReturnHome }: 
         </div>
 
         <div className="hud-actions">
+          <span className="hud-coin-pill" title="Pocket Money balance">
+            🪙 {pocketMoney}
+          </span>
           <button
             className="icon-btn"
             type="button"

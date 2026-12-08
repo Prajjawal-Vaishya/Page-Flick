@@ -7,9 +7,11 @@ import {
   LOGICAL_W,
   SHARPENER_COLORS,
 } from '../../shared/constants';
+import { getCutterById } from '../../shared/economy';
 import { clamp, easeOutBack, easeOutCubic } from '../../shared/prng';
 import type {
   ClassMonitorInfo,
+  CutterId,
   GameMode,
   MarginStamp,
   SessionMark,
@@ -52,16 +54,19 @@ export interface StampOverlay {
 export interface RenderableScene {
   screen: 'start' | 'playing' | 'end';
   mode: GameMode;
-  phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'stamp' | 'flipping';
+  phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'revive_prompt' | 'stamp' | 'flipping';
   textbook: TextbookData;
   currentPage: TextbookPage;
   classMonitor: ClassMonitorInfo | null;
   p1ColorIdx: number;
+  p1CutterId: CutterId;
+  activeCutterId: CutterId;
   activeColor: SharpenerColor;
   activePlayer: 0 | 1;
   showOnboardingHint: boolean;
   clock: number;
   cutter: { x: number; y: number; angle: number };
+  cutterTrail: ReadonlyArray<{ x: number; y: number }>;
   drag: { active: boolean; pullX: number; pullY: number; invalidForward: boolean };
   aiAnim: {
     timer: number;
@@ -74,6 +79,28 @@ export interface RenderableScene {
   stampsByPage: Record<number, MarginStamp[]>;
 }
 
+export function drawCutterTrail(
+  ctx: CanvasRenderingContext2D,
+  trail: ReadonlyArray<{ x: number; y: number }>,
+  cutterId: CutterId,
+): void {
+  if (trail.length < 2) return;
+  const item = getCutterById(cutterId);
+  if (!item.trailColor) return;
+
+  ctx.save();
+  for (let i = 0; i < trail.length - 1; i++) {
+    const t = (i + 1) / trail.length;
+    const pt = trail[i];
+    ctx.globalAlpha = t * (cutterId === 'brass' ? 0.55 : 0.42);
+    ctx.fillStyle = item.trailColor;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 4 + t * 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function drawSharpener(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -81,6 +108,7 @@ export function drawSharpener(
   angle: number,
   colorObj: SharpenerColor,
   lifted = false,
+  cutterId: CutterId = 'classic',
 ): void {
   ctx.save();
   ctx.translate(x, y);
@@ -98,34 +126,107 @@ export function drawSharpener(
     ctx.scale(1.06, 1.06);
   }
 
-  const bodyGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-  bodyGrad.addColorStop(0, colorObj.light);
-  bodyGrad.addColorStop(0.55, colorObj.main);
-  bodyGrad.addColorStop(1, colorObj.dark);
-  ctx.fillStyle = bodyGrad;
-  ctx.strokeStyle = '#2b2620';
-  ctx.lineWidth = 1.6;
-  roundRectPath(ctx, -w / 2, -h / 2, w, h, 5.5);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
-  ctx.lineWidth = 1;
-  [-7, -3, 1].forEach((gx) => {
+  if (cutterId === 'brass') {
+    // Brass Geometry Wedge: heavy chamfered metallic gold-brass body
+    const brassGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    brassGrad.addColorStop(0, '#f3cf59');
+    brassGrad.addColorStop(0.5, '#d4a017');
+    brassGrad.addColorStop(1, '#8f6708');
+    ctx.fillStyle = brassGrad;
+    ctx.strokeStyle = '#4e3704';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
-    ctx.moveTo(gx, -h / 2 + 2.5);
-    ctx.lineTo(gx, -h / 2 + 5);
-    ctx.moveTo(gx, h / 2 - 2.5);
-    ctx.lineTo(gx, h / 2 - 5);
+    ctx.moveTo(-w / 2 + 4, -h / 2);
+    ctx.lineTo(w / 2 - 2, -h / 2 + 2);
+    ctx.lineTo(w / 2, h / 2 - 2);
+    ctx.lineTo(-w / 2 + 4, h / 2);
+    ctx.lineTo(-w / 2, h / 2 - 4);
+    ctx.lineTo(-w / 2, -h / 2 + 4);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
-  });
 
+    // Brushed metallic bevel & millimeter notch detail
+    ctx.strokeStyle = 'rgba(255, 245, 200, 0.5)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + 4, -h / 2 + 3);
+    ctx.lineTo(w / 2 - 4, -h / 2 + 4);
+    ctx.stroke();
+  } else if (cutterId === 'neon-cyan') {
+    // 90s Translucent Acrylic: semi-transparent cyan housing revealing inner pencil slot
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.72)';
+    ctx.strokeStyle = '#0e7490';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -w / 2, -h / 2, w, h, 5.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner visible conical pencil slot & bore
+    ctx.fillStyle = 'rgba(12, 74, 110, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + 1, -7.5);
+    ctx.lineTo(7, -3.2);
+    ctx.lineTo(7, 3.2);
+    ctx.lineTo(-w / 2 + 1, 7.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glossy acrylic highlight rim
+    ctx.strokeStyle = 'rgba(207, 250, 254, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + 5, -h / 2 + 2.5);
+    ctx.lineTo(w / 2 - 5, -h / 2 + 2.5);
+    ctx.stroke();
+  } else if (cutterId === 'gold-crown') {
+    // Backbencher Gold Edition: bright gold finish with crimson champion crest
+    const goldGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    goldGrad.addColorStop(0, '#fef08a');
+    goldGrad.addColorStop(0.5, '#facc15');
+    goldGrad.addColorStop(1, '#ca8a04');
+    ctx.fillStyle = goldGrad;
+    ctx.strokeStyle = '#713f12';
+    ctx.lineWidth = 1.7;
+    roundRectPath(ctx, -w / 2, -h / 2, w, h, 5.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crimson side trim & grip bars
+    ctx.fillStyle = '#b9382c';
+    ctx.fillRect(-w / 2 + 2, -h / 2 + 2, 4, h - 4);
+  } else {
+    // Classic Plastic body
+    const bodyGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    bodyGrad.addColorStop(0, colorObj.light);
+    bodyGrad.addColorStop(0.55, colorObj.main);
+    bodyGrad.addColorStop(1, colorObj.dark);
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#2b2620';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -w / 2, -h / 2, w, h, 5.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.lineWidth = 1;
+    [-7, -3, 1].forEach((gx) => {
+      ctx.beginPath();
+      ctx.moveTo(gx, -h / 2 + 2.5);
+      ctx.lineTo(gx, -h / 2 + 5);
+      ctx.moveTo(gx, h / 2 - 2.5);
+      ctx.lineTo(gx, h / 2 - 5);
+      ctx.stroke();
+    });
+  }
+
+  // Steel cutting blade
   const bladeGrad = ctx.createLinearGradient(-10, -6, 6, 6);
   bladeGrad.addColorStop(0, '#f2f5f7');
   bladeGrad.addColorStop(0.5, '#bfc8ce');
   bladeGrad.addColorStop(1, '#879299');
   ctx.fillStyle = bladeGrad;
-  ctx.strokeStyle = '#3c4347';
+  ctx.strokeStyle = cutterId === 'neon-cyan' ? 'rgba(30, 41, 59, 0.78)' : '#3c4347';
   ctx.lineWidth = 1;
   ctx.fillRect(-11, -5.5, 18, 11);
   ctx.strokeRect(-11, -5.5, 18, 11);
@@ -137,25 +238,40 @@ export function drawSharpener(
   ctx.lineTo(2, 3.5);
   ctx.stroke();
 
-  ctx.fillStyle = '#dfe5e8';
-  ctx.strokeStyle = '#3a4044';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(11.5, 0, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(9.5, -1.5);
-  ctx.lineTo(13.5, 1.5);
-  ctx.stroke();
+  if (cutterId === 'gold-crown') {
+    // Crimson champion crown crest stamped on right plate
+    ctx.fillStyle = '#b9382c';
+    ctx.strokeStyle = '#450a0a';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(8, 3.5);
+    ctx.lineTo(8, -2.5);
+    ctx.lineTo(10.5, 0);
+    ctx.lineTo(12, -4);
+    ctx.lineTo(13.5, 0);
+    ctx.lineTo(16, -2.5);
+    ctx.lineTo(16, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Retaining screw
+    ctx.fillStyle = cutterId === 'brass' ? '#fef3c7' : '#dfe5e8';
+    ctx.strokeStyle = '#3a4044';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(11.5, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(9.5, -1.5);
+    ctx.lineTo(13.5, 1.5);
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
 
-/**
- * Short tapered aim preview: 5–6 graphite dots previewing only initial launch direction & power
- * (shifting to crimson near max pull) so bank shots remain skill-based.
- */
 export function drawAimGuide(
   ctx: CanvasRenderingContext2D,
   startX: number,
@@ -182,7 +298,6 @@ export function drawAimGuide(
     return;
   }
 
-  // Cancel-shot deadzone (<= 14px): subtle cancel ring feedback
   if (dist <= CANCEL_SHOT_DEADZONE_PX) {
     ctx.save();
     ctx.beginPath();
@@ -202,7 +317,6 @@ export function drawAimGuide(
 
   ctx.save();
 
-  // Pullback guide tether
   ctx.strokeStyle = 'rgba(251, 247, 238, 0.45)';
   ctx.lineWidth = 2;
   ctx.setLineDash([4, 4]);
@@ -212,7 +326,6 @@ export function drawAimGuide(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 5–6 short tapered graphite dots (shifting to crimson near max pull)
   const dotCount = powerNorm >= 0.65 ? 6 : 5;
   const previewLen = 40 + powerNorm * 66;
   const dotFill = nearMax ? '#d14338' : '#3a3530';
@@ -235,7 +348,6 @@ export function drawAimGuide(
   }
   ctx.globalAlpha = 1;
 
-  // Power dial ring around sharpener
   ctx.beginPath();
   ctx.arc(startX, startY, 27, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(251, 247, 238, 0.25)';
@@ -352,18 +464,24 @@ export function renderGameScene(
 ): void {
   ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-  // Layer 1: Static Oak Desk Bitmap
   if (deskCacheCanvas) {
     ctx.drawImage(deskCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
   }
 
   if (scene.screen === 'start') {
     drawClosedTextbookCover(ctx, scene.textbook, scene.classMonitor);
-    drawSharpener(ctx, 264, LAUNCH.y, -0.1, SHARPENER_COLORS[scene.p1ColorIdx], false);
+    drawSharpener(
+      ctx,
+      264,
+      LAUNCH.y,
+      -0.1,
+      SHARPENER_COLORS[scene.p1ColorIdx],
+      false,
+      scene.p1CutterId,
+    );
     return;
   }
 
-  // Layer 2: Cached Page Spread Bitmap (or live 3D flip animation during transition)
   if (scene.phase === 'flipping' && scene.flip) {
     drawFlippingSpread(
       ctx,
@@ -377,7 +495,6 @@ export function renderGameScene(
     ctx.drawImage(pageCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
   }
 
-  // Dynamic Layer: Aim dots, particles, sharpener, and stamp overlay
   if (scene.screen === 'playing') {
     if (scene.phase === 'aim' && scene.drag.active) {
       drawAimGuide(
@@ -407,6 +524,10 @@ export function renderGameScene(
       drawOnboardingHint(ctx, scene.cutter.x, scene.cutter.y, scene.clock);
     }
 
+    if (scene.phase === 'sliding') {
+      drawCutterTrail(ctx, scene.cutterTrail, scene.activeCutterId);
+    }
+
     drawParticles(ctx, scene.particles);
 
     let drawX = scene.cutter.x;
@@ -432,13 +553,29 @@ export function renderGameScene(
     }
 
     if (scene.phase !== 'flipping') {
-      drawSharpener(ctx, drawX, drawY, scene.cutter.angle, scene.activeColor, lifted);
+      drawSharpener(
+        ctx,
+        drawX,
+        drawY,
+        scene.cutter.angle,
+        scene.activeColor,
+        lifted,
+        scene.activeCutterId,
+      );
     }
 
     if (scene.stamp) {
       drawStamp(ctx, scene.stamp);
     }
   } else {
-    drawSharpener(ctx, BOOK.spineX, LAUNCH.y, -0.1, SHARPENER_COLORS[scene.p1ColorIdx], false);
+    drawSharpener(
+      ctx,
+      BOOK.spineX,
+      LAUNCH.y,
+      -0.1,
+      SHARPENER_COLORS[scene.p1ColorIdx],
+      false,
+      scene.p1CutterId,
+    );
   }
 }

@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SHARPENER_COLORS } from '../shared/constants';
+import { STARTER_POCKET_MONEY } from '../shared/economy';
 import { getUTCDateInfo } from '../shared/prng';
 import { getMarginStampText } from '../shared/stamps';
 import { getDailyTwist, generateDailyTextbook } from '../shared/textbook';
 import type {
   AiDifficulty,
   ClassMonitorInfo,
+  CutterId,
   EndlessLeaderboardEntry,
   FlairAwardResult,
   GameMode,
   MarginStampId,
   OfficialDailyGradeRecord,
   PlayerProfile,
+  PocketMoneyBreakdown,
   SubmitCommentResponse,
 } from '../shared/types';
+import { CutterShopModal } from './components/CutterShopModal';
+import { EndlessReviveModal } from './components/EndlessReviveModal';
 import { EndResultModal } from './components/EndResultModal';
 import { HudBar } from './components/HudBar';
 import { LeaderboardModal } from './components/LeaderboardModal';
@@ -21,6 +26,7 @@ import { MarginStampTray } from './components/MarginStampTray';
 import { StartCoverModal } from './components/StartCoverModal';
 import {
   GameController,
+  type EndlessReviveEvent,
   type HudSnapshot,
   type MatchSummary,
   type MissPromptEvent,
@@ -45,6 +51,9 @@ const DEFAULT_PROFILE: PlayerProfile = {
   defeatedHardAi: false,
   unlockedFlairs: [],
   activeFlairId: null,
+  pocketMoney: STARTER_POCKET_MONEY,
+  unlockedCutters: ['classic'],
+  equippedCutterId: 'classic',
 };
 
 export function App() {
@@ -66,13 +75,18 @@ export function App() {
 
   const [bannerText, setBannerText] = useState<string | null>(null);
   const [missPrompt, setMissPrompt] = useState<MissPromptEvent | null>(null);
+  const [reviveEvent, setReviveEvent] = useState<EndlessReviveEvent | null>(null);
+  const [reviveSubmitting, setReviveSubmitting] = useState(false);
   const [stampedPages, setStampedPages] = useState<Record<number, string>>({});
   const [stampSubmitting, setStampSubmitting] = useState(false);
 
   const [matchSummary, setMatchSummary] = useState<MatchSummary | null>(null);
   const [matchId, setMatchId] = useState(0);
   const [flairAward, setFlairAward] = useState<FlairAwardResult | null>(null);
+  const [coinsEarned, setCoinsEarned] = useState<PocketMoneyBreakdown | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  const [shopSubmitting, setShopSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
 
@@ -112,6 +126,8 @@ export function App() {
       setMatchId((n) => n + 1);
       setScreen('end');
       setFlairAward(null);
+      setCoinsEarned(null);
+      setReviveEvent(null);
       setOfficialGradeLockedNow(false);
 
       const isoDate = controllerRef.current?.textbook.dateInfo.isoDate ?? INITIAL_DATE.isoDate;
@@ -128,6 +144,7 @@ export function App() {
         });
         setProfile(res.profile);
         setFlairAward(res.flairAward);
+        setCoinsEarned(res.coinsEarned ?? null);
         if (res.officialGrade) setOfficialGrade(res.officialGrade);
         setOfficialGradeLockedNow(Boolean(res.officialGradeLockedNow));
         if (res.classMonitor) setClassMonitor(res.classMonitor);
@@ -143,12 +160,14 @@ export function App() {
         });
         setProfile(res.profile);
         setFlairAward(res.flairAward);
+        setCoinsEarned(res.coinsEarned ?? null);
         setClassMonitor(res.classMonitor);
         setLeaderboard(res.endlessLeaderboard);
       } else {
         const res = await gameApi.submitPassPlay(isoDate);
         setProfile(res.profile);
         setFlairAward(res.flairAward);
+        setCoinsEarned(res.coinsEarned ?? null);
       }
     },
     [selectedColorIdx],
@@ -166,6 +185,7 @@ export function App() {
       onHudChange: (nextHud) => setHud(nextHud),
       onBannerChange: (text) => setBannerText(text),
       onMissPrompt: (prompt) => setMissPrompt(prompt),
+      onEndlessRevivePrompt: (evt) => setReviveEvent(evt),
       onMatchEnd: (summary) => {
         void handleMatchEndRef.current(summary);
       },
@@ -219,9 +239,12 @@ export function App() {
   const handleStartMode = (mode: GameMode) => {
     setMatchSummary(null);
     setFlairAward(null);
+    setCoinsEarned(null);
     setOfficialGradeLockedNow(false);
     setMissPrompt(null);
+    setReviveEvent(null);
     setStampedPages({});
+    setShopOpen(false);
     setScreen('playing');
     controllerRef.current?.startMatch(mode, selectedDifficulty);
   };
@@ -229,6 +252,7 @@ export function App() {
   const handleReturnHome = () => {
     setMatchSummary(null);
     setMissPrompt(null);
+    setReviveEvent(null);
     setScreen('start');
     controllerRef.current?.returnToCover();
   };
@@ -238,6 +262,56 @@ export function App() {
     const fresh = await gameApi.fetchLeaderboard();
     setClassMonitor(fresh.classMonitor);
     setLeaderboard(fresh.endlessLeaderboard);
+  };
+
+  const handleBuyCutter = async (cutterId: CutterId) => {
+    if (shopSubmitting) return;
+    setShopSubmitting(true);
+    const res = await gameApi.buyCutter(cutterId);
+    setShopSubmitting(false);
+    if (res.ok && res.profile) {
+      setProfile(res.profile);
+      controllerRef.current?.setEquippedCutter(res.profile.equippedCutterId);
+      showToast('Unlocked & equipped new Pencil Cutter!');
+    } else {
+      showToast(res.error ?? 'Could not unlock cutter');
+    }
+  };
+
+  const handleEquipCutter = async (cutterId: CutterId) => {
+    if (shopSubmitting) return;
+    setShopSubmitting(true);
+    const res = await gameApi.equipCutter(cutterId);
+    setShopSubmitting(false);
+    if (res.ok && res.profile) {
+      setProfile(res.profile);
+      controllerRef.current?.setEquippedCutter(res.profile.equippedCutterId);
+      showToast('Equipped Pencil Cutter!');
+    } else {
+      showToast(res.error ?? 'Could not equip cutter');
+    }
+  };
+
+  const handleConfirmRevive = async () => {
+    if (reviveSubmitting || !reviveEvent) return;
+    setReviveSubmitting(true);
+    const isoDate = controllerRef.current?.textbook.dateInfo.isoDate ?? INITIAL_DATE.isoDate;
+    const res = await gameApi.reviveEndless(isoDate);
+    setReviveSubmitting(false);
+
+    if (res.ok && res.profile) {
+      setProfile(res.profile);
+      controllerRef.current?.confirmEndlessRevive();
+      showToast(`Used Extra Chance (-${res.cost} 🪙)!`);
+    } else {
+      showToast(res.error ?? 'Not enough Pocket Money for Extra Chance');
+      controllerRef.current?.declineEndlessRevive();
+    }
+  };
+
+  const handleDeclineRevive = () => {
+    if (reviveSubmitting) return;
+    controllerRef.current?.declineEndlessRevive();
   };
 
   const handleSelectMarginStamp = async (pageIndex: number, stampId: MarginStampId) => {
@@ -302,6 +376,7 @@ export function App() {
     <div className="game-shell">
       <HudBar
         hud={hud}
+        pocketMoney={profile.pocketMoney}
         onToggleSound={() => controllerRef.current?.toggleMute()}
         onOpenLeaderboard={() => void handleOpenLeaderboard()}
         onReturnHome={handleReturnHome}
@@ -338,7 +413,18 @@ export function App() {
         onSelectDifficulty={handleSelectDifficulty}
         onStartMode={handleStartMode}
         onOpenLeaderboard={() => void handleOpenLeaderboard()}
+        onOpenShop={() => setShopOpen(true)}
       />
+
+      {screen === 'playing' && reviveEvent && (
+        <EndlessReviveModal
+          event={reviveEvent}
+          pocketMoney={profile.pocketMoney}
+          submitting={reviveSubmitting}
+          onConfirmRevive={() => void handleConfirmRevive()}
+          onDeclineRevive={handleDeclineRevive}
+        />
+      )}
 
       {screen === 'end' && (
         <EndResultModal
@@ -347,6 +433,7 @@ export function App() {
           textbook={textbook}
           profile={profile}
           flairAward={flairAward}
+          coinsEarned={coinsEarned}
           officialGrade={officialGrade}
           officialGradeLockedNow={officialGradeLockedNow}
           subredditName={subredditName}
@@ -366,6 +453,7 @@ export function App() {
           onRematch={() => handleStartMode(matchSummary?.mode ?? 'duel')}
           onSwitchMode={(nextMode) => handleStartMode(nextMode)}
           onOpenLeaderboard={() => void handleOpenLeaderboard()}
+          onOpenShop={() => setShopOpen(true)}
         />
       )}
 
@@ -375,6 +463,15 @@ export function App() {
         entries={leaderboard}
         profile={profile}
         onClose={() => setLeaderboardOpen(false)}
+      />
+
+      <CutterShopModal
+        open={shopOpen}
+        profile={profile}
+        submitting={shopSubmitting}
+        onBuyCutter={(id) => void handleBuyCutter(id)}
+        onEquipCutter={(id) => void handleEquipCutter(id)}
+        onClose={() => setShopOpen(false)}
       />
 
       <div className={`toast ${toastMsg ? 'show' : ''}`} role="status" aria-live="polite">

@@ -1,3 +1,10 @@
+import {
+  computePocketMoneyReward,
+  ENDLESS_REVIVE_COST,
+  getCutterById,
+  normalizePlayerStats,
+  STARTER_POCKET_MONEY,
+} from '../../shared/economy';
 import { computeFlairUpdate, normalizeFlairIds } from '../../shared/flairs';
 import { getUTCDateInfo } from '../../shared/prng';
 import { computeOfficialGrade } from '../../shared/scorecard';
@@ -6,7 +13,9 @@ import { getDailyTwist } from '../../shared/textbook';
 import type {
   AiDifficulty,
   ClassMonitorInfo,
+  CutterId,
   EndlessLeaderboardEntry,
+  EndlessReviveResponse,
   FlairId,
   InitResponse,
   MarginStamp,
@@ -15,6 +24,7 @@ import type {
   OfficialDailyGradeRecord,
   PencilMark,
   PlayerProfile,
+  ShopCutterResponse,
   SubmitCommentRequest,
   SubmitCommentResponse,
   SubmitDuelRequest,
@@ -48,6 +58,11 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Partial<PlayerProfile & { lastPlayedDay?: string }>;
+      const econ = normalizePlayerStats({
+        pocketMoney: parsed.pocketMoney,
+        unlockedCutters: parsed.unlockedCutters,
+        equippedCutterId: parsed.equippedCutterId,
+      });
       return {
         username: parsed.username ?? 'LocalScholar',
         displayName: parsed.displayName ?? 'You',
@@ -63,6 +78,9 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
         defeatedHardAi: Boolean(parsed.defeatedHardAi),
         unlockedFlairs: normalizeFlairIds((parsed.unlockedFlairs as string[]) ?? []),
         activeFlairId: parsed.activeFlairId ?? null,
+        pocketMoney: econ.pocketMoney,
+        unlockedCutters: econ.unlockedCutters,
+        equippedCutterId: econ.equippedCutterId,
         lastPlayedDay: parsed.lastPlayedDay,
       };
     } catch {
@@ -84,6 +102,9 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
     defeatedHardAi: false,
     unlockedFlairs: [],
     activeFlairId: null,
+    pocketMoney: STARTER_POCKET_MONEY,
+    unlockedCutters: ['classic'],
+    equippedCutterId: 'classic',
   };
 }
 
@@ -150,20 +171,39 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T | null> 
   }
 }
 
-class GameApiClient {
+export class GameApiClient {
   public isRedditConnected = false;
+  public isUserLoggedIn = false;
 
   public async init(): Promise<InitResponse> {
     const remote = await fetchJson<InitResponse>('/api/init');
     if (remote && remote.ok) {
       this.isRedditConnected = remote.isRedditConnected;
+      this.isUserLoggedIn = Boolean(remote.currentUser?.isLoggedIn);
+      if (!this.isUserLoggedIn) {
+        const localGuest = loadLocalProfile();
+        saveLocalProfile(localGuest);
+        return {
+          ...remote,
+          currentUser: {
+            ...localGuest,
+            username: remote.currentUser.username || localGuest.username,
+            displayName: remote.currentUser.displayName || localGuest.displayName,
+            snoovatarUrl: remote.currentUser.snoovatarUrl ?? localGuest.snoovatarUrl,
+            isLoggedIn: false,
+          },
+          officialGrade: remote.officialGrade ?? loadLocalGrade(remote.dateInfo.isoDate),
+        };
+      }
       return remote;
     }
 
     this.isRedditConnected = false;
+    this.isUserLoggedIn = false;
     const dateInfo = getUTCDateInfo();
     const dailyTwist = getDailyTwist(dateInfo.isoDate);
     const profile = loadLocalProfile();
+    saveLocalProfile(profile);
     const lb = loadLocalEndlessLb(dateInfo.isoDate);
     const top = lb[0] ?? null;
 
@@ -204,7 +244,7 @@ class GameApiClient {
   }
 
   public async submitDuel(req: SubmitDuelRequest): Promise<SubmitMatchResponse> {
-    if (this.isRedditConnected) {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
       const remote = await fetchJson<SubmitMatchResponse>('/api/duel/submit', {
         method: 'POST',
         body: JSON.stringify(req),
@@ -248,6 +288,14 @@ class GameApiClient {
       defeatedHardAi,
     });
 
+    const coinsEarned = computePocketMoneyReward({
+      mode: 'duel',
+      score: req.score,
+      opponentScore: req.opponentScore,
+      difficulty,
+      newlyUnlockedFlairsCount: flairUpdate.newlyUnlocked.length,
+    });
+
     const updated = {
       ...profile,
       currentStreak: nextStreak,
@@ -259,6 +307,7 @@ class GameApiClient {
       defeatedHardAi,
       unlockedFlairs: flairUpdate.unlockedFlairs,
       activeFlairId: flairUpdate.activeFlair?.id ?? null,
+      pocketMoney: profile.pocketMoney + coinsEarned.total,
     };
     saveLocalProfile(updated);
 
@@ -268,6 +317,7 @@ class GameApiClient {
       ok: true,
       profile: updated,
       flairAward: { ...flairUpdate, appliedToSubreddit: false },
+      coinsEarned,
       officialGrade,
       officialGradeLockedNow,
       classMonitor: top
@@ -278,7 +328,7 @@ class GameApiClient {
   }
 
   public async submitEndless(req: SubmitEndlessRequest): Promise<SubmitMatchResponse> {
-    if (this.isRedditConnected) {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
       const remote = await fetchJson<SubmitMatchResponse>('/api/endless/submit', {
         method: 'POST',
         body: JSON.stringify(req),
@@ -301,6 +351,13 @@ class GameApiClient {
       defeatedHardAi: profile.defeatedHardAi,
     });
 
+    const coinsEarned = computePocketMoneyReward({
+      mode: 'endless',
+      score: req.score,
+      pagesCleared: req.pagesCleared,
+      newlyUnlockedFlairsCount: flairUpdate.newlyUnlocked.length,
+    });
+
     const updated = {
       ...profile,
       currentStreak: nextStreak,
@@ -310,6 +367,7 @@ class GameApiClient {
       bestEndlessPage,
       unlockedFlairs: flairUpdate.unlockedFlairs,
       activeFlairId: flairUpdate.activeFlair?.id ?? null,
+      pocketMoney: profile.pocketMoney + coinsEarned.total,
     };
     saveLocalProfile(updated);
 
@@ -333,6 +391,7 @@ class GameApiClient {
       ok: true,
       profile: updated,
       flairAward: { ...flairUpdate, appliedToSubreddit: false },
+      coinsEarned,
       classMonitor: top
         ? { username: top.username, snoovatarUrl: top.snoovatarUrl, score: top.score, maxPage: top.maxPage }
         : null,
@@ -341,7 +400,7 @@ class GameApiClient {
   }
 
   public async submitPassPlay(isoDate: string): Promise<SubmitMatchResponse> {
-    if (this.isRedditConnected) {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
       const remote = await fetchJson<SubmitMatchResponse>('/api/passplay/submit', {
         method: 'POST',
         body: JSON.stringify({ isoDate }),
@@ -358,24 +417,105 @@ class GameApiClient {
       defeatedMidAi: profile.defeatedMidAi,
       defeatedHardAi: profile.defeatedHardAi,
     });
+    const coinsEarned = computePocketMoneyReward({
+      mode: 'passplay',
+      score: 0,
+      newlyUnlockedFlairsCount: flairUpdate.newlyUnlocked.length,
+    });
     const updated = {
       ...profile,
       matchesPlayed,
       unlockedFlairs: flairUpdate.unlockedFlairs,
       activeFlairId: flairUpdate.activeFlair?.id ?? null,
+      pocketMoney: profile.pocketMoney + coinsEarned.total,
     };
     saveLocalProfile(updated);
     return {
       ok: true,
       profile: updated,
       flairAward: { ...flairUpdate, appliedToSubreddit: false },
+      coinsEarned,
       classMonitor: null,
       endlessLeaderboard: loadLocalEndlessLb(isoDate),
     };
   }
 
+  public async buyCutter(cutterId: CutterId): Promise<ShopCutterResponse> {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
+      const remote = await fetchJson<ShopCutterResponse>('/api/shop/buy', {
+        method: 'POST',
+        body: JSON.stringify({ cutterId }),
+      });
+      if (remote) return remote;
+    }
+
+    const profile = loadLocalProfile();
+    const item = getCutterById(cutterId);
+    const alreadyOwned = profile.unlockedCutters.includes(cutterId);
+    if (!alreadyOwned && profile.pocketMoney < item.cost) {
+      return {
+        ok: false,
+        error: `Need ${item.cost} 🪙 for ${item.name}`,
+      };
+    }
+
+    const updated = {
+      ...profile,
+      pocketMoney: alreadyOwned ? profile.pocketMoney : profile.pocketMoney - item.cost,
+      unlockedCutters: alreadyOwned
+        ? profile.unlockedCutters
+        : [...profile.unlockedCutters, cutterId],
+      equippedCutterId: cutterId,
+    };
+    saveLocalProfile(updated);
+    return { ok: true, profile: updated };
+  }
+
+  public async equipCutter(cutterId: CutterId): Promise<ShopCutterResponse> {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
+      const remote = await fetchJson<ShopCutterResponse>('/api/shop/equip', {
+        method: 'POST',
+        body: JSON.stringify({ cutterId }),
+      });
+      if (remote) return remote;
+    }
+
+    const profile = loadLocalProfile();
+    if (!profile.unlockedCutters.includes(cutterId)) {
+      return { ok: false, error: 'Unlock this cutter in the shop first' };
+    }
+    const updated = { ...profile, equippedCutterId: cutterId };
+    saveLocalProfile(updated);
+    return { ok: true, profile: updated };
+  }
+
+  public async reviveEndless(isoDate: string): Promise<EndlessReviveResponse> {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
+      const remote = await fetchJson<EndlessReviveResponse>('/api/endless/revive', {
+        method: 'POST',
+        body: JSON.stringify({ isoDate }),
+      });
+      if (remote) return remote;
+    }
+
+    const profile = loadLocalProfile();
+    if (profile.pocketMoney < ENDLESS_REVIVE_COST) {
+      return {
+        ok: false,
+        cost: ENDLESS_REVIVE_COST,
+        error: `Need ${ENDLESS_REVIVE_COST} 🪙 for Extra Chance`,
+      };
+    }
+    const updated = {
+      ...profile,
+      pocketMoney: profile.pocketMoney - ENDLESS_REVIVE_COST,
+    };
+    saveLocalProfile(updated);
+    return { ok: true, cost: ENDLESS_REVIVE_COST, profile: updated };
+  }
+
   public async submitMarginStamp(req: MarginStampRequest): Promise<MarginStampResponse> {
-    if (this.isRedditConnected) {
+    if (this.isRedditConnected && this.isUserLoggedIn) {
       const remote = await fetchJson<MarginStampResponse>('/api/margin-stamp', {
         method: 'POST',
         body: JSON.stringify(req),

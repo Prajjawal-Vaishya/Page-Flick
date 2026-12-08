@@ -23,6 +23,29 @@ export type FlairId = 'front_bencher' | 'streak_3' | 'class_topper' | 'backbench
 
 export type MarginStampId = 'eraser' | 'spine' | 'luck' | 'fast' | 'bank';
 
+export type CutterId = 'classic' | 'brass' | 'neon-cyan' | 'gold-crown';
+
+export interface CutterCatalogItem {
+  id: CutterId;
+  name: string;
+  cost: number;
+  description: string;
+  bodyMain: string;
+  bodyLight: string;
+  bodyDark: string;
+  inkColor: string;
+  trailColor?: string;
+}
+
+export interface PocketMoneyBreakdown {
+  total: number;
+  pointsCoins: number;
+  victoryCoins: number;
+  endlessPagesCoins: number;
+  flairCoins: number;
+  participationCoins: number;
+}
+
 export interface SharpenerColor {
   id: string;
   name: string;
@@ -246,6 +269,9 @@ export interface PlayerProfile {
   defeatedHardAi: boolean;
   unlockedFlairs: FlairId[];
   activeFlairId: FlairId | null;
+  pocketMoney: number;
+  unlockedCutters: CutterId[];
+  equippedCutterId: CutterId;
 }
 
 export interface InitResponse {
@@ -288,10 +314,32 @@ export interface SubmitMatchResponse {
   ok: boolean;
   profile: PlayerProfile;
   flairAward: FlairAwardResult;
+  coinsEarned?: PocketMoneyBreakdown;
   officialGrade?: OfficialDailyGradeRecord | null;
   officialGradeLockedNow?: boolean;
   classMonitor: ClassMonitorInfo | null;
   endlessLeaderboard: EndlessLeaderboardEntry[];
+}
+
+export interface ShopCutterRequest {
+  cutterId: CutterId;
+}
+
+export interface ShopCutterResponse {
+  ok: boolean;
+  profile?: PlayerProfile;
+  error?: string;
+}
+
+export interface EndlessReviveRequest {
+  isoDate: string;
+}
+
+export interface EndlessReviveResponse {
+  ok: boolean;
+  profile?: PlayerProfile;
+  cost: number;
+  error?: string;
 }
 
 export interface MarginStampRequest {

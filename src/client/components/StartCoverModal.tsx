@@ -3,6 +3,7 @@ import {
   AI_DIFFICULTY_ORDER,
   SHARPENER_COLORS,
 } from '../../shared/constants';
+import { getCutterById } from '../../shared/economy';
 import { FLAIR_DEFINITIONS } from '../../shared/flairs';
 import type {
   AiDifficulty,
@@ -27,6 +28,7 @@ interface StartCoverModalProps {
   onSelectDifficulty: (diff: AiDifficulty) => void;
   onStartMode: (mode: GameMode) => void;
   onOpenLeaderboard: () => void;
+  onOpenShop: () => void;
 }
 
 export function StartCoverModal({
@@ -42,9 +44,11 @@ export function StartCoverModal({
   onSelectDifficulty,
   onStartMode,
   onOpenLeaderboard,
+  onOpenShop,
 }: StartCoverModalProps) {
   const activeFlair = currentUser.activeFlairId ? FLAIR_DEFINITIONS[currentUser.activeFlairId] : null;
   const activeAi = AI_DIFFICULTIES[selectedDifficulty];
+  const equippedCutter = getCutterById(currentUser.equippedCutterId);
 
   return (
     <section className={`overlay start-overlay ${visible ? '' : 'hidden'}`} aria-label="Start Menu">
@@ -53,14 +57,24 @@ export function StartCoverModal({
           <div className="edition-pill">
             Page Flick #{textbook.dateInfo.editionNumber} • {textbook.dailyTwist.title}
           </div>
-          <button
-            type="button"
-            className="mini-pill-btn"
-            onClick={onOpenLeaderboard}
-            title="View Daily Leaderboard & Flairs"
-          >
-            🏆 Ranks
-          </button>
+          <div className="start-top-actions">
+            <button
+              type="button"
+              className="mini-pill-btn pocket-btn"
+              onClick={onOpenShop}
+              title="Open Pencil Cutter Shop"
+            >
+              🪙 {currentUser.pocketMoney} • Shop
+            </button>
+            <button
+              type="button"
+              className="mini-pill-btn"
+              onClick={onOpenLeaderboard}
+              title="View Daily Leaderboard & Flairs"
+            >
+              🏆 Ranks
+            </button>
+          </div>
         </div>
 
         <p className="twist-oneliner">{textbook.dailyTwist.rule}</p>
@@ -78,7 +92,6 @@ export function StartCoverModal({
           </div>
         )}
 
-        {/* Mobile-friendly cover stamp mirror */}
         <div className="cover-monitor-banner">
           <span className="cover-monitor-tag">TODAY&apos;S CLASS MONITOR</span>
           {classMonitor ? (
@@ -130,26 +143,40 @@ export function StartCoverModal({
         </div>
 
         <div className="section-label">
-          <span>Sharpener</span>
-          <span className="opp-hint">{textbook.subject.name}</span>
+          <span>Cutter: {equippedCutter.name}</span>
+          <button type="button" className="text-inline-btn" onClick={onOpenShop}>
+            Shop Cutters →
+          </button>
         </div>
 
-        <div className="color-picker-row">
-          {SHARPENER_COLORS.map((col, idx) => (
-            <button
-              key={col.id}
-              type="button"
-              className={`color-choice ${idx === selectedColorIdx ? 'selected' : ''}`}
-              onClick={() => onSelectColor(idx)}
-            >
-              <span
-                className="mini-cutter-preview"
-                style={{ background: `linear-gradient(180deg, ${col.light}, ${col.main})` }}
-              />
-              <span className="color-name">{col.name}</span>
-            </button>
-          ))}
-        </div>
+        {equippedCutter.id === 'classic' ? (
+          <div className="color-picker-row">
+            {SHARPENER_COLORS.map((col, idx) => (
+              <button
+                key={col.id}
+                type="button"
+                className={`color-choice ${idx === selectedColorIdx ? 'selected' : ''}`}
+                onClick={() => onSelectColor(idx)}
+              >
+                <span
+                  className="mini-cutter-preview"
+                  style={{ background: `linear-gradient(180deg, ${col.light}, ${col.main})` }}
+                />
+                <span className="color-name">{col.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="equipped-cutter-strip" onClick={onOpenShop} role="button" tabIndex={0}>
+            <span
+              className="mini-cutter-preview"
+              style={{
+                background: `linear-gradient(180deg, ${equippedCutter.bodyLight}, ${equippedCutter.bodyMain})`,
+              }}
+            />
+            <span className="equipped-cutter-desc">{equippedCutter.description}</span>
+          </div>
+        )}
 
         <div className="btn-stack">
           <button

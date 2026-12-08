@@ -1,18 +1,27 @@
 import { redis } from '@devvit/web/server';
+import {
+  computePocketMoneyReward,
+  ENDLESS_REVIVE_COST,
+  getCutterById,
+  normalizePlayerStats,
+  STARTER_POCKET_MONEY,
+} from '../../shared/economy';
 import { computeFlairUpdate, normalizeFlairIds } from '../../shared/flairs';
 import { computeOfficialGrade } from '../../shared/scorecard';
 import { getDailyTwist } from '../../shared/textbook';
 import type {
   AiDifficulty,
   ClassMonitorInfo,
+  CutterId,
   DuelGhostRun,
   EndlessLeaderboardEntry,
   FlairAwardResult,
-  FlairId,
+  GameMode,
   MarginStamp,
   OfficialDailyGradeRecord,
   PencilMark,
   PlayerProfile,
+  PocketMoneyBreakdown,
 } from '../../shared/types';
 
 const TTL_DAILY_SECONDS = 14 * 86400;
@@ -94,39 +103,31 @@ export function buildGuestProfile(): PlayerProfile {
     defeatedHardAi: false,
     unlockedFlairs: [],
     activeFlairId: null,
+    pocketMoney: STARTER_POCKET_MONEY,
+    unlockedCutters: ['classic'],
+    equippedCutterId: 'classic',
   };
 }
 
-export async function getOfficialDailyGrade(
-  isoDate: string,
-  username: string | null,
-): Promise<OfficialDailyGradeRecord | null> {
-  if (!username) return null;
-  const raw = await redis.get(gradeKey(isoDate, username));
-  return parseJsonSafe<OfficialDailyGradeRecord | null>(raw, null);
+function hydrateEconomyFromHashes(
+  raw: Record<string, string>,
+  statsRaw: Record<string, string>,
+) {
+  return normalizePlayerStats({
+    pocketMoney: statsRaw.pocketMoney ?? raw.pocketMoney,
+    unlockedCutters: statsRaw.unlockedCutters ?? raw.unlockedCutters,
+    equippedCutterId: statsRaw.equippedCutterId ?? raw.equippedCutterId,
+  });
 }
 
-export async function getOrCreateUserProfile(
+function buildProfileFromHashes(
   username: string,
   snoovatarUrl: string | null,
-): Promise<PlayerProfile> {
-  const key = userKey(username);
-  const sKey = userStatsKey(username);
-  const [raw, statsRaw] = await Promise.all([redis.hGetAll(key), redis.hGetAll(sKey)]);
+  raw: Record<string, string>,
+  statsRaw: Record<string, string>,
+  econ: ReturnType<typeof hydrateEconomyFromHashes>,
+): PlayerProfile {
   const unlockedFlairs = normalizeFlairIds(parseJsonSafe<string[]>(raw.unlockedFlairs, []));
-
-  if (snoovatarUrl !== null && raw.snoovatarUrl !== snoovatarUrl) {
-    await redis.hSet(key, {
-      username,
-      snoovatarUrl,
-    });
-  } else if (!raw.username) {
-    await redis.hSet(key, {
-      username,
-      snoovatarUrl: snoovatarUrl ?? '',
-    });
-  }
-
   const defeatedMidAi = parseBoolFlag(statsRaw.defeatedMidAi ?? raw.defeatedMidAi);
   const defeatedHardAi = parseBoolFlag(statsRaw.defeatedHardAi ?? raw.defeatedHardAi);
   const activeFlairId = normalizeFlairIds(raw.activeFlairId ? [raw.activeFlairId] : [])[0] ?? null;
@@ -146,7 +147,57 @@ export async function getOrCreateUserProfile(
     defeatedHardAi,
     unlockedFlairs,
     activeFlairId,
+    pocketMoney: econ.pocketMoney,
+    unlockedCutters: econ.unlockedCutters,
+    equippedCutterId: econ.equippedCutterId,
   };
+}
+
+export async function getOfficialDailyGrade(
+  isoDate: string,
+  username: string | null,
+): Promise<OfficialDailyGradeRecord | null> {
+  if (!username) return null;
+  const raw = await redis.get(gradeKey(isoDate, username));
+  return parseJsonSafe<OfficialDailyGradeRecord | null>(raw, null);
+}
+
+export async function getOrCreateUserProfile(
+  username: string,
+  snoovatarUrl: string | null,
+): Promise<PlayerProfile> {
+  const key = userKey(username);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(key), redis.hGetAll(sKey)]);
+  const econ = hydrateEconomyFromHashes(raw, statsRaw);
+
+  const updates: Record<string, string> = {};
+  if (snoovatarUrl !== null && raw.snoovatarUrl !== snoovatarUrl) {
+    updates.username = username;
+    updates.snoovatarUrl = snoovatarUrl;
+  } else if (!raw.username) {
+    updates.username = username;
+    updates.snoovatarUrl = snoovatarUrl ?? '';
+  }
+
+  if (econ.pocketMoneyHydratedNow) {
+    updates.pocketMoney = String(econ.pocketMoney);
+    updates.unlockedCutters = JSON.stringify(econ.unlockedCutters);
+    updates.equippedCutterId = econ.equippedCutterId;
+  }
+
+  if (Object.keys(updates).length > 0) {
+    await Promise.all([
+      redis.hSet(key, updates),
+      redis.hSet(sKey, {
+        pocketMoney: String(econ.pocketMoney),
+        unlockedCutters: JSON.stringify(econ.unlockedCutters),
+        equippedCutterId: econ.equippedCutterId,
+      }),
+    ]);
+  }
+
+  return buildProfileFromHashes(username, snoovatarUrl, raw, statsRaw, econ);
 }
 
 export async function markActivePlayerToday(isoDate: string, username: string | null): Promise<number> {
@@ -182,17 +233,31 @@ async function updateUserProfileAndFlairs(params: {
   isoDate: string;
   username: string;
   snoovatarUrl: string | null;
+  mode: GameMode;
+  score?: number;
+  opponentScore?: number;
+  difficulty?: AiDifficulty;
+  pagesCleared?: number;
   duelWinIncrement?: number;
   duelScoreCandidate?: number;
   endlessScoreCandidate?: number;
   endlessPagesCandidate?: number;
   defeatedMidAiNow?: boolean;
   defeatedHardAiNow?: boolean;
-}): Promise<{ profile: PlayerProfile; flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'> }> {
+}): Promise<{
+  profile: PlayerProfile;
+  flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'>;
+  coinsEarned: PocketMoneyBreakdown;
+}> {
   const {
     isoDate,
     username,
     snoovatarUrl,
+    mode,
+    score = 0,
+    opponentScore = 0,
+    difficulty = 'mid',
+    pagesCleared = 0,
     duelWinIncrement = 0,
     duelScoreCandidate = 0,
     endlessScoreCandidate = 0,
@@ -204,6 +269,7 @@ async function updateUserProfileAndFlairs(params: {
   const uKey = userKey(username);
   const sKey = userStatsKey(username);
   const [raw, statsRaw] = await Promise.all([redis.hGetAll(uKey), redis.hGetAll(sKey)]);
+  const econ = hydrateEconomyFromHashes(raw, statsRaw);
 
   const prevStreak = Number(raw.currentStreak || 0);
   const nextStreak = computeNextStreak(raw.lastPlayedDay || null, prevStreak, isoDate);
@@ -224,6 +290,15 @@ async function updateUserProfileAndFlairs(params: {
     defeatedHardAi,
   });
 
+  const coinsEarned = computePocketMoneyReward({
+    mode,
+    score,
+    opponentScore,
+    difficulty,
+    pagesCleared,
+    newlyUnlockedFlairsCount: flairResult.newlyUnlocked.length,
+  });
+  const nextPocketMoney = econ.pocketMoney + coinsEarned.total;
   const resolvedSnoovatar = snoovatarUrl ?? (raw.snoovatarUrl || null);
 
   await Promise.all([
@@ -241,6 +316,9 @@ async function updateUserProfileAndFlairs(params: {
       defeatedHardAi: defeatedHardAi ? 'true' : 'false',
       unlockedFlairs: JSON.stringify(flairResult.unlockedFlairs),
       activeFlairId: flairResult.activeFlair?.id ?? '',
+      pocketMoney: String(nextPocketMoney),
+      unlockedCutters: JSON.stringify(econ.unlockedCutters),
+      equippedCutterId: econ.equippedCutterId,
     }),
     redis.hSet(sKey, {
       defeatedMidAi: defeatedMidAi ? 'true' : 'false',
@@ -251,6 +329,9 @@ async function updateUserProfileAndFlairs(params: {
       bestEndlessScore: String(bestEndlessScore),
       bestEndlessPage: String(bestEndlessPage),
       currentStreak: String(nextStreak),
+      pocketMoney: String(nextPocketMoney),
+      unlockedCutters: JSON.stringify(econ.unlockedCutters),
+      equippedCutterId: econ.equippedCutterId,
     }),
   ]);
 
@@ -272,11 +353,15 @@ async function updateUserProfileAndFlairs(params: {
       defeatedHardAi,
       unlockedFlairs: flairResult.unlockedFlairs,
       activeFlairId: flairResult.activeFlair?.id ?? null,
+      pocketMoney: nextPocketMoney,
+      unlockedCutters: econ.unlockedCutters,
+      equippedCutterId: econ.equippedCutterId,
     },
     flairUpdate: {
       newlyUnlocked: flairResult.newlyUnlocked,
       activeFlair: flairResult.activeFlair,
     },
+    coinsEarned,
   };
 }
 
@@ -293,6 +378,7 @@ export async function saveDuelRunAndUpdateProfile(params: {
 }): Promise<{
   profile: PlayerProfile;
   flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'>;
+  coinsEarned: PocketMoneyBreakdown;
   officialGrade: OfficialDailyGradeRecord;
   officialGradeLockedNow: boolean;
 }> {
@@ -327,7 +413,6 @@ export async function saveDuelRunAndUpdateProfile(params: {
 
   await appendClassroomMarks(isoDate, marks);
 
-  // First Attempt Counts: lock Official Daily Grade once per UTC day under pf:grade:{isoDate}:{username}
   const grKey = gradeKey(isoDate, username);
   const existingGradeRaw = await redis.get(grKey);
   const existingGrade = parseJsonSafe<OfficialDailyGradeRecord | null>(existingGradeRaw, null);
@@ -353,10 +438,14 @@ export async function saveDuelRunAndUpdateProfile(params: {
   }
 
   const wonDuel = score > opponentScore;
-  const { profile, flairUpdate } = await updateUserProfileAndFlairs({
+  const { profile, flairUpdate, coinsEarned } = await updateUserProfileAndFlairs({
     isoDate,
     username,
     snoovatarUrl,
+    mode: 'duel',
+    score,
+    opponentScore,
+    difficulty,
     duelWinIncrement: wonDuel ? 1 : 0,
     duelScoreCandidate: score,
     defeatedMidAiNow: wonDuel && difficulty === 'mid',
@@ -366,6 +455,7 @@ export async function saveDuelRunAndUpdateProfile(params: {
   return {
     profile,
     flairUpdate,
+    coinsEarned,
     officialGrade,
     officialGradeLockedNow,
   };
@@ -380,7 +470,11 @@ export async function saveEndlessRunAndUpdateProfile(params: {
   maxPageReached: number;
   directHits: number;
   marks: Array<{ pageIndex: number; x: number; y: number; hit: boolean }>;
-}): Promise<{ profile: PlayerProfile; flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'> }> {
+}): Promise<{
+  profile: PlayerProfile;
+  flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'>;
+  coinsEarned: PocketMoneyBreakdown;
+}> {
   const { isoDate, username, snoovatarUrl, score, pagesCleared, maxPageReached, directHits, marks } =
     params;
 
@@ -411,6 +505,9 @@ export async function saveEndlessRunAndUpdateProfile(params: {
     isoDate,
     username,
     snoovatarUrl,
+    mode: 'endless',
+    score,
+    pagesCleared,
     endlessScoreCandidate: score,
     endlessPagesCandidate: pagesCleared > 0 ? Math.max(pagesCleared, maxPageReached) : 0,
   });
@@ -420,8 +517,123 @@ export async function recordPassPlayMatch(params: {
   isoDate: string;
   username: string;
   snoovatarUrl: string | null;
-}): Promise<{ profile: PlayerProfile; flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'> }> {
-  return updateUserProfileAndFlairs(params);
+}): Promise<{
+  profile: PlayerProfile;
+  flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'>;
+  coinsEarned: PocketMoneyBreakdown;
+}> {
+  return updateUserProfileAndFlairs({
+    ...params,
+    mode: 'passplay',
+  });
+}
+
+export async function purchaseCutterForUser(params: {
+  username: string;
+  snoovatarUrl: string | null;
+  cutterId: CutterId;
+}): Promise<{ ok: boolean; profile?: PlayerProfile; error?: string }> {
+  const { username, snoovatarUrl, cutterId } = params;
+  const item = getCutterById(cutterId);
+  const uKey = userKey(username);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(uKey), redis.hGetAll(sKey)]);
+  const econ = hydrateEconomyFromHashes(raw, statsRaw);
+
+  const alreadyOwned = econ.unlockedCutters.includes(cutterId);
+  if (!alreadyOwned && econ.pocketMoney < item.cost) {
+    return {
+      ok: false,
+      error: `Need ${item.cost} 🪙 for ${item.name} (balance: ${econ.pocketMoney} 🪙)`,
+    };
+  }
+
+  const nextPocketMoney = alreadyOwned ? econ.pocketMoney : econ.pocketMoney - item.cost;
+  const nextCutters = alreadyOwned ? econ.unlockedCutters : [...econ.unlockedCutters, cutterId];
+  const nextEcon = normalizePlayerStats({
+    pocketMoney: nextPocketMoney,
+    unlockedCutters: nextCutters,
+    equippedCutterId: cutterId,
+  });
+
+  const econFields = {
+    username,
+    pocketMoney: String(nextEcon.pocketMoney),
+    unlockedCutters: JSON.stringify(nextEcon.unlockedCutters),
+    equippedCutterId: nextEcon.equippedCutterId,
+  };
+  await Promise.all([redis.hSet(uKey, econFields), redis.hSet(sKey, econFields)]);
+
+  return {
+    ok: true,
+    profile: buildProfileFromHashes(username, snoovatarUrl, raw, statsRaw, nextEcon),
+  };
+}
+
+export async function equipCutterForUser(params: {
+  username: string;
+  snoovatarUrl: string | null;
+  cutterId: CutterId;
+}): Promise<{ ok: boolean; profile?: PlayerProfile; error?: string }> {
+  const { username, snoovatarUrl, cutterId } = params;
+  const uKey = userKey(username);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(uKey), redis.hGetAll(sKey)]);
+  const econ = hydrateEconomyFromHashes(raw, statsRaw);
+
+  if (!econ.unlockedCutters.includes(cutterId)) {
+    return { ok: false, error: 'Unlock this cutter in the shop first' };
+  }
+
+  const nextEcon = normalizePlayerStats({
+    pocketMoney: econ.pocketMoney,
+    unlockedCutters: econ.unlockedCutters,
+    equippedCutterId: cutterId,
+  });
+
+  await Promise.all([
+    redis.hSet(uKey, { equippedCutterId: cutterId }),
+    redis.hSet(sKey, { equippedCutterId: cutterId }),
+  ]);
+
+  return {
+    ok: true,
+    profile: buildProfileFromHashes(username, snoovatarUrl, raw, statsRaw, nextEcon),
+  };
+}
+
+export async function purchaseEndlessReviveForUser(params: {
+  username: string;
+  snoovatarUrl: string | null;
+}): Promise<{ ok: boolean; profile?: PlayerProfile; error?: string }> {
+  const { username, snoovatarUrl } = params;
+  const uKey = userKey(username);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(uKey), redis.hGetAll(sKey)]);
+  const econ = hydrateEconomyFromHashes(raw, statsRaw);
+
+  if (econ.pocketMoney < ENDLESS_REVIVE_COST) {
+    return {
+      ok: false,
+      error: `Need ${ENDLESS_REVIVE_COST} 🪙 for Extra Chance (balance: ${econ.pocketMoney} 🪙)`,
+    };
+  }
+
+  const nextEcon = normalizePlayerStats({
+    pocketMoney: econ.pocketMoney - ENDLESS_REVIVE_COST,
+    unlockedCutters: econ.unlockedCutters,
+    equippedCutterId: econ.equippedCutterId,
+  });
+
+  await Promise.all([
+    redis.hSet(uKey, { pocketMoney: String(nextEcon.pocketMoney) }),
+    redis.hSet(sKey, { pocketMoney: String(nextEcon.pocketMoney) }),
+  ]);
+
+  return {
+    ok: true,
+    profile: buildProfileFromHashes(username, snoovatarUrl, raw, statsRaw, nextEcon),
+  };
 }
 
 export async function getEndlessLeaderboard(

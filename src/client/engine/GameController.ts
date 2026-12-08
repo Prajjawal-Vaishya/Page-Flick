@@ -12,6 +12,7 @@ import {
   LOGICAL_W,
   SHARPENER_COLORS,
 } from '../../shared/constants';
+import { ENDLESS_REVIVE_COST, getCutterById } from '../../shared/economy';
 import {
   computeDeterministicSpin,
   evaluateShot,
@@ -26,6 +27,7 @@ import { generateDailyTextbook, generateEndlessPage } from '../../shared/textboo
 import type {
   AiDifficulty,
   ClassMonitorInfo,
+  CutterId,
   DailyDateInfo,
   DuelGhostRun,
   GameMode,
@@ -90,6 +92,14 @@ export interface MissPromptEvent {
   diagramShortName: string;
 }
 
+export interface EndlessReviveEvent {
+  pageIndex: number;
+  pageNumber: number;
+  score: number;
+  tierLabel: string;
+  reviveCost: number;
+}
+
 export interface MatchSummary {
   mode: GameMode;
   aiDifficulty: AiDifficulty;
@@ -116,6 +126,7 @@ export interface ControllerCallbacks {
   onHudChange: (hud: HudSnapshot) => void;
   onBannerChange: (text: string | null) => void;
   onMissPrompt: (prompt: MissPromptEvent | null) => void;
+  onEndlessRevivePrompt?: (event: EndlessReviveEvent | null) => void;
   onMatchEnd: (summary: MatchSummary) => void;
   onRequestPageCommunity?: (pageIndex: number) => void;
 }
@@ -142,9 +153,10 @@ export class GameController {
   private screen: 'start' | 'playing' | 'end' = 'start';
   private mode: GameMode = 'duel';
   private aiDifficulty: AiDifficulty = 'mid';
-  private phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'stamp' | 'flipping' = 'aim';
+  private phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'revive_prompt' | 'stamp' | 'flipping' = 'aim';
   private p1ColorIdx = 0;
   private p2ColorIdx = 1;
+  private p1CutterId: CutterId = 'classic';
   private pageIndex = 0;
   private activePlayer: 0 | 1 = 0;
   private scores: [number, number] = [0, 0];
@@ -157,6 +169,9 @@ export class GameController {
   private aiConsecutiveHits = 0;
   private endlessBullseyeStreak = 0;
   private endlessPeakStreak = 0;
+  private endlessReviveUsed = false;
+  private pendingReviveStampPos: { x: number; y: number } | null = null;
+  private cutterTrail: Array<{ x: number; y: number }> = [];
   private aiRng = mulberry32(12345);
   private particleRng = mulberry32(9911);
   private showOnboardingHint = true;
@@ -286,6 +301,7 @@ export class GameController {
       this.endlessPages.clear();
     }
     this.currentUser = params.currentUser;
+    this.p1CutterId = params.currentUser.equippedCutterId ?? 'classic';
     this.classMonitor = params.classMonitor;
     this.communityMarksByPage = params.communityMarksByPage;
     this.stampsByPage = params.marginStampsByPage;
@@ -332,6 +348,11 @@ export class GameController {
     this.emitHud();
   }
 
+  public setEquippedCutter(cutterId: CutterId): void {
+    this.p1CutterId = cutterId;
+    this.emitHud();
+  }
+
   public setAiDifficulty(difficulty: AiDifficulty): void {
     this.aiDifficulty = difficulty;
     this.emitHud();
@@ -351,6 +372,7 @@ export class GameController {
     this.bannerTimer = 0;
     this.callbacks.onBannerChange(null);
     this.callbacks.onMissPrompt(null);
+    this.callbacks.onEndlessRevivePrompt?.(null);
     this.emitHud();
   }
 
@@ -373,6 +395,9 @@ export class GameController {
     this.aiConsecutiveHits = 0;
     this.endlessBullseyeStreak = 0;
     this.endlessPeakStreak = 0;
+    this.endlessReviveUsed = false;
+    this.pendingReviveStampPos = null;
+    this.cutterTrail = [];
     this.aiRng = mulberry32(
       this.textbook.seedHash ^ (this.aiDifficulty === 'hard' ? 0x9e37 : this.aiDifficulty === 'mid' ? 0x517c : 0x1337),
     );
@@ -394,7 +419,38 @@ export class GameController {
     this.p2ColorIdx = (this.p1ColorIdx + 1) % SHARPENER_COLORS.length;
     this.invalidatePageCache();
     this.callbacks.onMissPrompt(null);
+    this.callbacks.onEndlessRevivePrompt?.(null);
     this.prepareTurn();
+  }
+
+  /**
+   * Confirms a one-time Extra Chance revive in Endless Exam on the current page.
+   */
+  public confirmEndlessRevive(): void {
+    if (this.screen !== 'playing' || this.mode !== 'endless' || this.phase !== 'revive_prompt') {
+      return;
+    }
+    this.endlessReviveUsed = true;
+    this.pendingReviveStampPos = null;
+    this.callbacks.onEndlessRevivePrompt?.(null);
+    this.prepareTurn();
+    this.showBanner(`⚡ Extra Chance! Page ${this.pageIndex + 1} continues!`, 2.0);
+  }
+
+  /**
+   * Declines Extra Chance (or handles insufficient balance) and ends the Endless run.
+   */
+  public declineEndlessRevive(): void {
+    if (this.screen !== 'playing' || this.mode !== 'endless' || this.phase !== 'revive_prompt') {
+      return;
+    }
+    const stampPos = this.pendingReviveStampPos ?? {
+      x: BOOK.spineX,
+      y: BOOK.y + BOOK.h / 2,
+    };
+    this.pendingReviveStampPos = null;
+    this.callbacks.onEndlessRevivePrompt?.(null);
+    this.triggerEndlessExamOverStamp(stampPos.x, stampPos.y);
   }
 
   private invalidatePageCache(): void {
@@ -497,7 +553,22 @@ export class GameController {
   }
 
   private getActiveColor(): SharpenerColor {
+    if (this.activePlayer === 0 && this.p1CutterId !== 'classic') {
+      const custom = getCutterById(this.p1CutterId);
+      return {
+        id: custom.id,
+        name: custom.name,
+        main: custom.bodyMain,
+        light: custom.bodyLight,
+        dark: custom.bodyDark,
+        ink: custom.inkColor,
+      };
+    }
     return SHARPENER_COLORS[this.activePlayer === 0 ? this.p1ColorIdx : this.p2ColorIdx];
+  }
+
+  private getActiveCutterId(): CutterId {
+    return this.activePlayer === 0 ? this.p1CutterId : 'classic';
   }
 
   private showBanner(text: string, duration = 2.0): void {
@@ -538,6 +609,7 @@ export class GameController {
     this.cutter.vy = 0;
     this.cutter.angle = 0;
     this.cutter.spin = 0;
+    this.cutterTrail = [];
     this.resetAimState();
     this.stamp = null;
     this.settleTimer = 0;
@@ -584,10 +656,27 @@ export class GameController {
     this.cutter.vx = vx;
     this.cutter.vy = vy;
     this.cutter.spin = spin;
+    this.cutterTrail = [{ x: this.cutter.x, y: this.cutter.y }];
     this.phase = 'sliding';
     this.drag.active = false;
     this.canvas.classList.remove('is-dragging');
     this.sound.playSlide(powerNorm);
+  }
+
+  private triggerEndlessExamOverStamp(stampX: number, stampY: number): void {
+    this.phase = 'stamp';
+    this.stamp = {
+      x: stampX,
+      y: stampY,
+      text: '🔔 EXAM OVER!',
+      subtext: `Cleared ${this.pageIndex} ${this.pageIndex === 1 ? 'page' : 'pages'} • ${this.scores[0]} pts`,
+      color: '#9c2c22',
+      isHit: false,
+      shouldFlip: false,
+      endRunOnFinish: true,
+      timer: 0,
+      duration: 0.92,
+    };
   }
 
   private resolveStoppedShot(): void {
@@ -707,19 +796,19 @@ export class GameController {
       }
 
       if (this.mode === 'endless') {
-        this.phase = 'stamp';
-        this.stamp = {
-          x: stampX,
-          y: stampY,
-          text: '🔔 EXAM OVER!',
-          subtext: `Cleared ${this.pageIndex} ${this.pageIndex === 1 ? 'page' : 'pages'} • ${this.scores[0]} pts`,
-          color: '#9c2c22',
-          isHit: false,
-          shouldFlip: false,
-          endRunOnFinish: true,
-          timer: 0,
-          duration: 0.92,
-        };
+        if (!this.endlessReviveUsed) {
+          this.phase = 'revive_prompt';
+          this.pendingReviveStampPos = { x: stampX, y: stampY };
+          this.callbacks.onEndlessRevivePrompt?.({
+            pageIndex: page.index,
+            pageNumber: page.index + 1,
+            score: this.scores[0],
+            tierLabel: page.tierLabel,
+            reviveCost: ENDLESS_REVIVE_COST,
+          });
+          return;
+        }
+        this.triggerEndlessExamOverStamp(stampX, stampY);
         return;
       }
 
@@ -866,6 +955,11 @@ export class GameController {
         events: this.stepEvents,
       });
 
+      this.cutterTrail.push({ x: this.cutter.x, y: this.cutter.y });
+      if (this.cutterTrail.length > 8) {
+        this.cutterTrail.shift();
+      }
+
       if (this.stepEvents.hitEraser) {
         this.sound.playEraserBounce();
         this.emitParticles('eraser', this.stepEvents.impactX, this.stepEvents.impactY, 5);
@@ -933,11 +1027,14 @@ export class GameController {
       currentPage,
       classMonitor: this.classMonitor,
       p1ColorIdx: this.p1ColorIdx,
+      p1CutterId: this.p1CutterId,
+      activeCutterId: this.getActiveCutterId(),
       activeColor: this.getActiveColor(),
       activePlayer: this.activePlayer,
       showOnboardingHint: this.showOnboardingHint,
       clock: this.clock,
       cutter: this.cutter,
+      cutterTrail: this.cutterTrail,
       drag: this.drag,
       aiAnim: this.aiAnim,
       stamp: this.stamp,

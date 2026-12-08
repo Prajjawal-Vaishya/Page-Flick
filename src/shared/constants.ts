@@ -56,10 +56,12 @@ export const LAUNCH_RAIL_MAX_X = LAUNCH.maxX;
 
 export const CANCEL_SHOT_DEADZONE_PX = 14;
 
+export const CUTTER_RADIUS = 16;
+
 export const CUTTER_SIZE = {
   w: 38,
   h: 24,
-  hitRadius: 15.5,
+  hitRadius: CUTTER_RADIUS,
 } as const;
 
 /**
@@ -158,7 +160,7 @@ export const DAILY_TWIST_ROTATION: readonly DailyTwistId[] = [
 ];
 
 export const SHARPENER_COLORS: SharpenerColor[] = [
-  { id: 'red', name: 'Crimson', main: '#d14338', light: '#ea685d', dark: '#962921', ink: '#b9382c' },
+  { id: 'red', name: 'Crimson', main: '#d9483b', light: '#ef6e62', dark: '#9e2b21', ink: '#b9382c' },
   { id: 'blue', name: 'Cobalt', main: '#2c64b5', light: '#5389d8', dark: '#1d447f', ink: '#27589c' },
   { id: 'yellow', name: 'Mustard', main: '#d89a23', light: '#f1be51', dark: '#9e6b10', ink: '#b67811' },
   { id: 'mint', name: 'Mint', main: '#369476', light: '#5cc1a0', dark: '#226650', ink: '#28765c' },

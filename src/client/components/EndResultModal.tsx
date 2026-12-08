@@ -13,6 +13,7 @@ import type {
   MarginStampId,
   OfficialDailyGradeRecord,
   PlayerProfile,
+  PocketMoneyBreakdown,
   SubmitCommentResponse,
   TextbookData,
 } from '../../shared/types';
@@ -25,6 +26,7 @@ interface EndResultModalProps {
   textbook: TextbookData;
   profile: PlayerProfile;
   flairAward: FlairAwardResult | null;
+  coinsEarned: PocketMoneyBreakdown | null;
   officialGrade: OfficialDailyGradeRecord | null;
   officialGradeLockedNow: boolean;
   subredditName: string | null;
@@ -37,6 +39,7 @@ interface EndResultModalProps {
   onRematch: () => void;
   onSwitchMode: (mode: GameMode) => void;
   onOpenLeaderboard: () => void;
+  onOpenShop: () => void;
 }
 
 export function EndResultModal({
@@ -44,6 +47,7 @@ export function EndResultModal({
   textbook,
   profile,
   flairAward,
+  coinsEarned,
   officialGrade,
   officialGradeLockedNow,
   subredditName,
@@ -56,6 +60,7 @@ export function EndResultModal({
   onRematch,
   onSwitchMode,
   onOpenLeaderboard,
+  onOpenShop,
 }: EndResultModalProps) {
   const [includeChallenge, setIncludeChallenge] = useState(true);
   const [commentState, setCommentState] = useState<'idle' | 'posting' | 'posted' | 'fallback'>('idle');
@@ -143,6 +148,18 @@ export function EndResultModal({
 
   const displayGrade = officialGrade?.grade ?? computed.runGrade;
   const subDisplay = subredditName ? `r/${subredditName}` : 'r/YourSubreddit';
+  const coinBreakdownParts: string[] = [];
+  if (coinsEarned) {
+    if (coinsEarned.pointsCoins > 0) coinBreakdownParts.push(`Score +${coinsEarned.pointsCoins}`);
+    if (coinsEarned.victoryCoins > 0) coinBreakdownParts.push(`Victory +${coinsEarned.victoryCoins}`);
+    if (coinsEarned.endlessPagesCoins > 0) {
+      coinBreakdownParts.push(`Pages +${coinsEarned.endlessPagesCoins}`);
+    }
+    if (coinsEarned.flairCoins > 0) coinBreakdownParts.push(`Flair +${coinsEarned.flairCoins}`);
+    if (coinsEarned.participationCoins > 0) {
+      coinBreakdownParts.push(`Match +${coinsEarned.participationCoins}`);
+    }
+  }
 
   return (
     <section className="overlay" aria-label="Match Results">
@@ -162,6 +179,34 @@ export function EndResultModal({
             {textbook.dailyTwist.title} • {textbook.subject.name} • {textbook.dateInfo.shortDate}
           </p>
         </div>
+
+        {/* Pocket Money Earned Strip */}
+        {coinsEarned ? (
+          <div className="coins-earned-strip">
+            <div className="coins-earned-top">
+              <span className="coins-earned-main">
+                +{coinsEarned.total} 🪙 Pocket Money
+              </span>
+              <span className="coins-earned-sub">
+                Balance: <strong>{profile.pocketMoney} 🪙</strong>
+              </span>
+            </div>
+            {coinBreakdownParts.length > 0 && (
+              <div className="coins-earned-breakdown">
+                {coinBreakdownParts.join(' • ')}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="coins-earned-strip">
+            <div className="coins-earned-top">
+              <span className="coins-earned-main">🪙 Tallying Pocket Money...</span>
+              <span className="coins-earned-sub">
+                Balance: <strong>{profile.pocketMoney} 🪙</strong>
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Auto-Awarded Subreddit Flair Celebration */}
         {flairAward && flairAward.newlyUnlocked.length > 0 && (
@@ -341,13 +386,22 @@ export function EndResultModal({
             </button>
           </div>
 
-          <button
-            className="text-link-btn"
-            type="button"
-            onClick={onOpenLeaderboard}
-          >
-            View Endless Leaderboard &amp; Subreddit Flairs →
-          </button>
+          <div className="end-links-row">
+            <button
+              className="text-link-btn"
+              type="button"
+              onClick={onOpenShop}
+            >
+              🛒 Cutter Shop ({profile.pocketMoney} 🪙)
+            </button>
+            <button
+              className="text-link-btn"
+              type="button"
+              onClick={onOpenLeaderboard}
+            >
+              🏆 Leaderboard &amp; Flairs →
+            </button>
+          </div>
 
           <p className="reengage-note">
             Join <strong>{subDisplay}</strong> for tomorrow&apos;s period
