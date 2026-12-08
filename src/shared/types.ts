@@ -53,6 +53,10 @@ export interface AiDifficultyConfig {
   badge: string;
   shortLabel: string;
   description: string;
+  baseHitRate: number;
+  directShare: number;
+  consecutiveHitCap: number;
+  typicalScoreRange: string;
   jitter: number;
   allowBankShots: boolean;
   candidateBudget: number;

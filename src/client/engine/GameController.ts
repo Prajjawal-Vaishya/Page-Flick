@@ -154,6 +154,7 @@ export class GameController {
   ];
   private pageOutcomes: PageOutcome[] = [];
   private consecutiveMisses = 0;
+  private aiConsecutiveHits = 0;
   private endlessBullseyeStreak = 0;
   private endlessPeakStreak = 0;
   private aiRng = mulberry32(12345);
@@ -369,6 +370,7 @@ export class GameController {
     ];
     this.pageOutcomes = [];
     this.consecutiveMisses = 0;
+    this.aiConsecutiveHits = 0;
     this.endlessBullseyeStreak = 0;
     this.endlessPeakStreak = 0;
     this.aiRng = mulberry32(
@@ -552,6 +554,12 @@ export class GameController {
         page,
         this.aiRng,
         this.currentTurnSpawnX,
+        {
+          consecutiveHits: this.aiConsecutiveHits,
+          aiScore: this.scores[1],
+          playerScore: this.scores[0],
+          pageIndex: this.pageIndex,
+        },
       );
       this.cutter.x = plan.startX;
       this.aiAnim = { timer: 0, plan };
@@ -633,6 +641,9 @@ export class GameController {
       }
 
       this.consecutiveMisses = 0;
+      if (this.activePlayer === 1) {
+        this.aiConsecutiveHits++;
+      }
 
       if (this.mode === 'endless') {
         if (isDirect) {
@@ -680,6 +691,9 @@ export class GameController {
     } else {
       this.stats[this.activePlayer].misses++;
       this.consecutiveMisses++;
+      if (this.activePlayer === 1) {
+        this.aiConsecutiveHits = 0;
+      }
       this.sound.playMiss();
       this.emitHud();
 
@@ -753,6 +767,9 @@ export class GameController {
         return;
       }
       this.consecutiveMisses = 0;
+      if (this.activePlayer === 1) {
+        this.aiConsecutiveHits++;
+      }
       const fromPage = this.getPage(this.pageIndex);
       const toPage = this.getPage(this.pageIndex + 1);
       this.phase = 'flipping';
