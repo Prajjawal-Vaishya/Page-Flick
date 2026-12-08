@@ -1,8 +1,15 @@
-import { BOOK, CUTTER_SIZE, LAUNCH, LOGICAL_H, LOGICAL_W, SHARPENER_COLORS } from '../../shared/constants';
+import {
+  BOOK,
+  CANCEL_SHOT_DEADZONE_PX,
+  CUTTER_SIZE,
+  LAUNCH,
+  LOGICAL_H,
+  LOGICAL_W,
+  SHARPENER_COLORS,
+} from '../../shared/constants';
 import { clamp, easeOutBack, easeOutCubic } from '../../shared/prng';
 import type {
   ClassMonitorInfo,
-  EraserObstacle,
   GameMode,
   MarginStamp,
   SessionMark,
@@ -10,9 +17,24 @@ import type {
   TextbookData,
   TextbookPage,
 } from '../../shared/types';
-import { drawBookShell, drawFlippingSpread, drawPageHalf, drawSpineShading, type FlipState } from './bookRenderer';
+import { drawFlippingSpread, type FlipState } from './bookRenderer';
 import { roundRectPath } from './canvasUtils';
 import { drawClosedTextbookCover } from './deskRenderer';
+
+export type ParticleKind = 'eraser' | 'water' | 'ruler' | 'direct';
+
+export interface Particle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: ParticleKind;
+}
 
 export interface StampOverlay {
   x: number;
@@ -30,7 +52,7 @@ export interface StampOverlay {
 export interface RenderableScene {
   screen: 'start' | 'playing' | 'end';
   mode: GameMode;
-  phase: 'aim' | 'ai_aim' | 'sliding' | 'stamp' | 'flipping';
+  phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'stamp' | 'flipping';
   textbook: TextbookData;
   currentPage: TextbookPage;
   classMonitor: ClassMonitorInfo | null;
@@ -47,42 +69,9 @@ export interface RenderableScene {
   };
   stamp: StampOverlay | null;
   flip: FlipState | null;
+  particles: readonly Particle[];
   sessionMarksByPage: Record<number, SessionMark[]>;
   stampsByPage: Record<number, MarginStamp[]>;
-}
-
-export function drawEraser(ctx: CanvasRenderingContext2D, obs: EraserObstacle): void {
-  ctx.save();
-  ctx.translate(obs.x + obs.w / 2, obs.y + obs.h / 2);
-  ctx.rotate(obs.angle);
-
-  ctx.fillStyle = 'rgba(43, 32, 20, 0.22)';
-  roundRectPath(ctx, -obs.w / 2 + 2, -obs.h / 2 + 3, obs.w, obs.h, 4);
-  ctx.fill();
-
-  const pinkW = obs.w * 0.66;
-  ctx.fillStyle = '#e3949c';
-  roundRectPath(ctx, -obs.w / 2, -obs.h / 2, pinkW + 3, obs.h, 3.5);
-  ctx.fill();
-
-  ctx.fillStyle = '#6c89a8';
-  roundRectPath(ctx, -obs.w / 2 + pinkW - 2, -obs.h / 2, obs.w - pinkW + 2, obs.h, 3.5);
-  ctx.fill();
-
-  ctx.fillStyle = '#fbf7ee';
-  ctx.fillRect(-obs.w / 2 + pinkW - 6, -obs.h / 2, 7, obs.h);
-
-  ctx.strokeStyle = '#4e3f35';
-  ctx.lineWidth = 1.4;
-  roundRectPath(ctx, -obs.w / 2, -obs.h / 2, obs.w, obs.h, 3.5);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(78, 42, 46, 0.62)';
-  ctx.font = '700 7.5px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('ERASER', -obs.w * 0.16, 2.5);
-
-  ctx.restore();
 }
 
 export function drawSharpener(
@@ -163,6 +152,10 @@ export function drawSharpener(
   ctx.restore();
 }
 
+/**
+ * Short tapered aim preview: 5–6 graphite dots previewing only initial launch direction & power
+ * (shifting to crimson near max pull) so bank shots remain skill-based.
+ */
 export function drawAimGuide(
   ctx: CanvasRenderingContext2D,
   startX: number,
@@ -189,14 +182,27 @@ export function drawAimGuide(
     return;
   }
 
-  if (dist < LAUNCH.minPull) return;
+  // Cancel-shot deadzone (<= 14px): subtle cancel ring feedback
+  if (dist <= CANCEL_SHOT_DEADZONE_PX) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(startX, startY, 24, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(251, 247, 238, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   const clamped = Math.min(dist, LAUNCH.maxPull);
   const powerNorm = clamped / LAUNCH.maxPull;
   const ang = Math.atan2(dy, dx);
+  const nearMax = powerNorm >= 0.82;
 
   ctx.save();
 
+  // Pullback guide tether
   ctx.strokeStyle = 'rgba(251, 247, 238, 0.45)';
   ctx.lineWidth = 2;
   ctx.setLineDash([4, 4]);
@@ -204,27 +210,32 @@ export function drawAimGuide(
   ctx.moveTo(startX, startY);
   ctx.lineTo(startX - Math.cos(ang) * clamped * 0.55, startY - Math.sin(ang) * clamped * 0.55);
   ctx.stroke();
-
-  const previewLen = 58 + powerNorm * 165;
-  ctx.strokeStyle = 'rgba(251, 247, 238, 0.86)';
-  ctx.lineWidth = 2.6;
-  ctx.setLineDash([6, 7]);
-  ctx.beginPath();
-  ctx.moveTo(startX, startY);
-  ctx.lineTo(startX + Math.cos(ang) * previewLen, startY + Math.sin(ang) * previewLen);
-  ctx.stroke();
   ctx.setLineDash([]);
 
-  const tipX = startX + Math.cos(ang) * previewLen;
-  const tipY = startY + Math.sin(ang) * previewLen;
-  ctx.fillStyle = '#fbf7ee';
-  ctx.beginPath();
-  ctx.moveTo(tipX, tipY);
-  ctx.lineTo(tipX - Math.cos(ang - 0.45) * 10, tipY - Math.sin(ang - 0.45) * 10);
-  ctx.lineTo(tipX - Math.cos(ang + 0.45) * 10, tipY - Math.sin(ang + 0.45) * 10);
-  ctx.closePath();
-  ctx.fill();
+  // 5–6 short tapered graphite dots (shifting to crimson near max pull)
+  const dotCount = powerNorm >= 0.65 ? 6 : 5;
+  const previewLen = 40 + powerNorm * 66;
+  const dotFill = nearMax ? '#d14338' : '#3a3530';
+  const dotStroke = nearMax ? '#fff0ec' : '#fbf7ee';
 
+  for (let i = 1; i <= dotCount; i++) {
+    const t = i / dotCount;
+    const stepDist = 20 + t * previewLen;
+    const px = startX + Math.cos(ang) * stepDist;
+    const py = startY + Math.sin(ang) * stepDist;
+    const r = 4.2 - t * 2.2;
+    ctx.globalAlpha = 0.92 - t * 0.48;
+    ctx.fillStyle = dotFill;
+    ctx.strokeStyle = dotStroke;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Power dial ring around sharpener
   ctx.beginPath();
   ctx.arc(startX, startY, 27, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(251, 247, 238, 0.25)';
@@ -233,7 +244,7 @@ export function drawAimGuide(
 
   ctx.beginPath();
   ctx.arc(startX, startY, 27, -Math.PI / 2, -Math.PI / 2 + powerNorm * Math.PI * 2);
-  ctx.strokeStyle = powerNorm > 0.85 ? '#f4be55' : colorObj.light;
+  ctx.strokeStyle = nearMax ? '#d14338' : colorObj.light;
   ctx.lineWidth = 4;
   ctx.stroke();
 
@@ -281,6 +292,21 @@ export function drawOnboardingHint(
   ctx.restore();
 }
 
+export function drawParticles(ctx: CanvasRenderingContext2D, particles: readonly Particle[]): void {
+  ctx.save();
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (!p.active) continue;
+    const t = clamp(1 - p.life / p.maxLife, 0, 1);
+    ctx.globalAlpha = p.kind === 'water' ? t * 0.65 : t * 0.9;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.45 + 0.55 * t), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function drawStamp(ctx: CanvasRenderingContext2D, stamp: StampOverlay): void {
   const t = Math.min(1, stamp.timer / 0.16);
   const scale = t < 1 ? 1.55 - 0.55 * easeOutBack(t) : 1;
@@ -295,7 +321,7 @@ export function drawStamp(ctx: CanvasRenderingContext2D, stamp: StampOverlay): v
   ctx.rotate(-0.08);
   ctx.scale(scale, scale);
 
-  const w = 176;
+  const w = 186;
   const h = 54;
   ctx.fillStyle = 'rgba(251, 247, 238, 0.95)';
   ctx.strokeStyle = stamp.color;
@@ -320,24 +346,24 @@ export function drawStamp(ctx: CanvasRenderingContext2D, stamp: StampOverlay): v
 
 export function renderGameScene(
   ctx: CanvasRenderingContext2D,
-  deskBuffer: HTMLCanvasElement | null,
+  deskCacheCanvas: HTMLCanvasElement | null,
+  pageCacheCanvas: HTMLCanvasElement | null,
   scene: RenderableScene,
 ): void {
   ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-  if (deskBuffer) {
-    ctx.drawImage(deskBuffer, 0, 0);
+  // Layer 1: Static Oak Desk Bitmap
+  if (deskCacheCanvas) {
+    ctx.drawImage(deskCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
   }
 
-  // On the Start screen, show the closed cloth Textbook Cover with Today's Class Monitor stamped on it
   if (scene.screen === 'start') {
     drawClosedTextbookCover(ctx, scene.textbook, scene.classMonitor);
     drawSharpener(ctx, 264, LAUNCH.y, -0.1, SHARPENER_COLORS[scene.p1ColorIdx], false);
     return;
   }
 
-  drawBookShell(ctx, scene.textbook);
-
+  // Layer 2: Cached Page Spread Bitmap (or live 3D flip animation during transition)
   if (scene.phase === 'flipping' && scene.flip) {
     drawFlippingSpread(
       ctx,
@@ -347,34 +373,11 @@ export function renderGameScene(
       scene.stampsByPage,
       scene.mode,
     );
-  } else {
-    const page = scene.currentPage;
-    const stamps = scene.stampsByPage[page.index] ?? [];
-    drawPageHalf(
-      ctx,
-      scene.textbook,
-      page,
-      'left',
-      scene.sessionMarksByPage[page.index],
-      stamps,
-      scene.mode,
-    );
-    drawPageHalf(
-      ctx,
-      scene.textbook,
-      page,
-      'right',
-      scene.sessionMarksByPage[page.index],
-      stamps,
-      scene.mode,
-    );
-    drawSpineShading(ctx, page.spineFactor);
-
-    for (const obs of page.obstacles) {
-      drawEraser(ctx, obs);
-    }
+  } else if (pageCacheCanvas) {
+    ctx.drawImage(pageCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
   }
 
+  // Dynamic Layer: Aim dots, particles, sharpener, and stamp overlay
   if (scene.screen === 'playing') {
     if (scene.phase === 'aim' && scene.drag.active) {
       drawAimGuide(
@@ -395,9 +398,16 @@ export function renderGameScene(
       drawAimGuide(ctx, p.startX, LAUNCH.y, curPullX, curPullY, scene.activeColor, false);
     }
 
-    if (scene.showOnboardingHint && scene.phase === 'aim' && scene.activePlayer === 0 && !scene.drag.active) {
+    if (
+      scene.showOnboardingHint &&
+      scene.phase === 'aim' &&
+      scene.activePlayer === 0 &&
+      !scene.drag.active
+    ) {
       drawOnboardingHint(ctx, scene.cutter.x, scene.cutter.y, scene.clock);
     }
+
+    drawParticles(ctx, scene.particles);
 
     let drawX = scene.cutter.x;
     let drawY = scene.cutter.y;
@@ -407,7 +417,7 @@ export function renderGameScene(
       const dx = scene.drag.pullX - scene.cutter.x;
       const dy = scene.drag.pullY - scene.cutter.y;
       const d = Math.hypot(dx, dy);
-      if (d >= LAUNCH.minPull) {
+      if (d > CANCEL_SHOT_DEADZONE_PX) {
         const pullback = Math.min(d, LAUNCH.maxPull) * 0.22;
         drawX += (dx / d) * pullback;
         drawY += (dy / d) * pullback;

@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { context } from '@devvit/web/server';
 import { getUTCDateInfo } from '../../shared/prng';
 import { getMarginStampText, isValidMarginStampId } from '../../shared/stamps';
+import { getDailyTwist } from '../../shared/textbook';
 import type {
+  AiDifficulty,
   InitResponse,
   MarginStampResponse,
   SubmitCommentRequest,
@@ -22,6 +24,7 @@ import {
   getActivePlayersToday,
   getDailyGhostForUser,
   getEndlessLeaderboard,
+  getOfficialDailyGrade,
   getOrCreateUserProfile,
   getPageCommunityData,
   markActivePlayerToday,
@@ -34,20 +37,23 @@ export const apiRoutes = new Hono();
 
 apiRoutes.get('/init', async (c) => {
   const dateInfo = getUTCDateInfo();
+  const dailyTwist = getDailyTwist(dateInfo.isoDate);
   const identity = await getCurrentRedditIdentity();
 
-  const [profile, activePlayersToday, ghostOpponent, endless, community] = await Promise.all([
-    identity.isLoggedIn && identity.username
-      ? getOrCreateUserProfile(identity.username, identity.snoovatarUrl)
-      : Promise.resolve(buildGuestProfile()),
-    markActivePlayerToday(dateInfo.isoDate, identity.username),
-    getDailyGhostForUser(dateInfo.isoDate, identity.username),
-    getEndlessLeaderboard(dateInfo.isoDate, 10),
-    getPageCommunityData(
-      dateInfo.isoDate,
-      Array.from({ length: 15 }, (_, idx) => idx),
-    ),
-  ]);
+  const [profile, officialGrade, activePlayersToday, ghostOpponent, endless, community] =
+    await Promise.all([
+      identity.isLoggedIn && identity.username
+        ? getOrCreateUserProfile(identity.username, identity.snoovatarUrl)
+        : Promise.resolve(buildGuestProfile()),
+      getOfficialDailyGrade(dateInfo.isoDate, identity.username),
+      markActivePlayerToday(dateInfo.isoDate, identity.username),
+      getDailyGhostForUser(dateInfo.isoDate, identity.username),
+      getEndlessLeaderboard(dateInfo.isoDate, 10),
+      getPageCommunityData(
+        dateInfo.isoDate,
+        Array.from({ length: 15 }, (_, idx) => idx),
+      ),
+    ]);
 
   const payload: InitResponse = {
     ok: true,
@@ -55,6 +61,8 @@ apiRoutes.get('/init', async (c) => {
     subredditName: context.subredditName ?? null,
     postId: context.postId ?? null,
     dateInfo,
+    dailyTwist,
+    officialGrade,
     currentUser: profile,
     classMonitor: endless.classMonitor,
     ghostOpponent,
@@ -106,21 +114,26 @@ apiRoutes.post('/duel/submit', async (c) => {
     return c.json({ ok: false, error: 'Invalid duel payload' }, 400);
   }
 
-  const isoDate = typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
-  const score = Math.max(0, Math.min(40, Math.floor(body.score)));
-  const opponentScore = Math.max(0, Math.min(40, Math.floor(body.opponentScore ?? 0)));
+  const isoDate =
+    typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
+  const score = Math.max(0, Math.min(60, Math.floor(body.score)));
+  const opponentScore = Math.max(0, Math.min(60, Math.floor(body.opponentScore ?? 0)));
   const colorIdx = Math.max(0, Math.min(3, Math.floor(body.colorIdx ?? 0)));
+  const difficulty: AiDifficulty =
+    body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'mid';
 
-  const { profile, flairUpdate } = await saveDuelRunAndUpdateProfile({
-    isoDate,
-    username: identity.username,
-    snoovatarUrl: identity.snoovatarUrl,
-    score,
-    opponentScore,
-    colorIdx,
-    shots: body.shots,
-    marks: Array.isArray(body.marks) ? body.marks : [],
-  });
+  const { profile, flairUpdate, officialGrade, officialGradeLockedNow } =
+    await saveDuelRunAndUpdateProfile({
+      isoDate,
+      username: identity.username,
+      snoovatarUrl: identity.snoovatarUrl,
+      score,
+      opponentScore,
+      difficulty,
+      colorIdx,
+      shots: body.shots,
+      marks: Array.isArray(body.marks) ? body.marks : [],
+    });
 
   let appliedToSubreddit = false;
   if (flairUpdate.activeFlair && flairUpdate.newlyUnlocked.length > 0) {
@@ -139,6 +152,8 @@ apiRoutes.post('/duel/submit', async (c) => {
       ...flairUpdate,
       appliedToSubreddit,
     },
+    officialGrade,
+    officialGradeLockedNow,
     classMonitor: endless.classMonitor,
     endlessLeaderboard: endless.entries,
   };
@@ -152,7 +167,8 @@ apiRoutes.post('/passplay/submit', async (c) => {
   }
 
   const body = await c.req.json<{ isoDate?: string }>().catch(() => null);
-  const isoDate = typeof body?.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
+  const isoDate =
+    typeof body?.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
 
   const { profile, flairUpdate } = await recordPassPlayMatch({
     isoDate,
@@ -194,8 +210,9 @@ apiRoutes.post('/endless/submit', async (c) => {
     return c.json({ ok: false, error: 'Invalid endless payload' }, 400);
   }
 
-  const isoDate = typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
-  const score = Math.max(0, Math.min(500, Math.floor(body.score)));
+  const isoDate =
+    typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
+  const score = Math.max(0, Math.min(800, Math.floor(body.score)));
   const pagesCleared = Math.max(0, Math.min(200, Math.floor(body.pagesCleared)));
   const maxPageReached = Math.max(1, Math.min(200, Math.floor(body.maxPageReached ?? pagesCleared + 1)));
   const directHits = Math.max(0, Math.min(200, Math.floor(body.directHits ?? 0)));
@@ -234,44 +251,6 @@ apiRoutes.post('/endless/submit', async (c) => {
   return c.json(response);
 });
 
-apiRoutes.post('/passplay/submit', async (c) => {
-  const identity = await getCurrentRedditIdentity();
-  if (!identity.isLoggedIn || !identity.username) {
-    return c.json({ ok: false, error: 'Not signed in' }, 401);
-  }
-
-  const body = await c.req.json<{ isoDate?: string }>().catch(() => null);
-  const isoDate = typeof body?.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
-
-  const { profile, flairUpdate } = await recordPassPlayMatch({
-    isoDate,
-    username: identity.username,
-    snoovatarUrl: identity.snoovatarUrl,
-  });
-
-  let appliedToSubreddit = false;
-  if (flairUpdate.activeFlair && flairUpdate.newlyUnlocked.length > 0) {
-    appliedToSubreddit = await applySubredditFlair(
-      context.subredditName,
-      identity.username,
-      flairUpdate.activeFlair,
-    );
-  }
-
-  const endless = await getEndlessLeaderboard(isoDate, 10);
-  const response: SubmitMatchResponse = {
-    ok: true,
-    profile,
-    flairAward: {
-      ...flairUpdate,
-      appliedToSubreddit,
-    },
-    classMonitor: endless.classMonitor,
-    endlessLeaderboard: endless.entries,
-  };
-  return c.json(response);
-});
-
 apiRoutes.post('/margin-stamp', async (c) => {
   const identity = await getCurrentRedditIdentity();
   if (!identity.isLoggedIn || !identity.username) {
@@ -281,7 +260,9 @@ apiRoutes.post('/margin-stamp', async (c) => {
     );
   }
 
-  const body = await c.req.json<{ isoDate?: string; pageIndex?: number; stampId?: unknown }>().catch(() => null);
+  const body = await c.req
+    .json<{ isoDate?: string; pageIndex?: number; stampId?: unknown }>()
+    .catch(() => null);
   if (!body || !isValidMarginStampId(body.stampId) || typeof body.pageIndex !== 'number') {
     return c.json<MarginStampResponse>({ ok: false, error: 'Invalid margin stamp payload' }, 400);
   }
@@ -291,7 +272,8 @@ apiRoutes.post('/margin-stamp', async (c) => {
     return c.json<MarginStampResponse>({ ok: false, error: 'Invalid page index' }, 400);
   }
 
-  const isoDate = typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
+  const isoDate =
+    typeof body.isoDate === 'string' && body.isoDate ? body.isoDate : getUTCDateInfo().isoDate;
   const stamp = await addMarginStamp({
     isoDate,
     pageIndex,

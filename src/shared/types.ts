@@ -1,12 +1,27 @@
 export type GameMode = 'duel' | 'endless' | 'passplay';
 
+export type AiDifficulty = 'easy' | 'mid' | 'hard';
+
+export type OfficialGrade = 'A+' | 'A' | 'B' | 'C' | 'Detention';
+
+export type DailyTwistId = 'water-stain' | 'angled-ruler' | 'deep-spine' | 'exam-backboard';
+
+export type PuzzleFormationId =
+  | 'open'
+  | 'scale-shield'
+  | 'backboard-bank'
+  | 'angled-ruler-bank'
+  | 'wet-skid-backboard';
+
+export type ObstacleKind = 'eraser' | 'ruler' | 'angled-ruler';
+
 export type PageOutcome = 'direct' | 'edge' | 'opp' | 'breeze';
 
 export type ShotResultType = 'direct' | 'edge' | 'miss';
 
-export type FlairId = 'backbencher' | 'streak_3' | 'school_topper';
+export type FlairId = 'front_bencher' | 'streak_3' | 'class_topper' | 'backbencher';
 
-export type MarginStampId = 'eraser' | 'spine' | 'luck' | 'fast';
+export type MarginStampId = 'eraser' | 'spine' | 'luck' | 'fast' | 'bank';
 
 export interface SharpenerColor {
   id: string;
@@ -24,6 +39,26 @@ export interface SubjectInfo {
   coverSpine: string;
 }
 
+export interface DailyTwist {
+  id: DailyTwistId;
+  rotationDay: 0 | 1 | 2 | 3;
+  title: string;
+  shortBadge: string;
+  rule: string;
+}
+
+export interface AiDifficultyConfig {
+  id: AiDifficulty;
+  personaName: string;
+  badge: string;
+  shortLabel: string;
+  description: string;
+  jitter: number;
+  allowBankShots: boolean;
+  candidateBudget: number;
+  targetHitRate: string;
+}
+
 export interface DiagramDefinition {
   id: string;
   shortName: string;
@@ -39,12 +74,25 @@ export interface PlacedDiagram extends DiagramDefinition {
   side: 'left' | 'right';
 }
 
-export interface EraserObstacle {
+export interface DeskObstacle {
   x: number;
   y: number;
   w: number;
   h: number;
   angle: number;
+  kind?: ObstacleKind;
+  restitution?: number;
+}
+
+export type EraserObstacle = DeskObstacle;
+
+export interface WaterStainZone {
+  type: 'water-stain';
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  angle?: number;
 }
 
 export interface FauxTextLine {
@@ -82,9 +130,15 @@ export interface TextbookPage {
   pageLeftNum: number;
   pageRightNum: number;
   tierLabel: string;
+  formationId?: PuzzleFormationId;
+  twistId?: DailyTwistId;
   spineFactor: number;
+  spineHalfWidth?: number;
+  hasDeepSpine?: boolean;
+  directHitPoints?: number;
   diagrams: PlacedDiagram[];
-  obstacles: EraserObstacle[];
+  obstacles: DeskObstacle[];
+  waterZones?: WaterStainZone[];
   classroomMarks: PencilMark[];
   textLines: FauxTextLine[];
   marginNote: string;
@@ -101,6 +155,7 @@ export interface DailyDateInfo {
 export interface TextbookData {
   dateInfo: DailyDateInfo;
   subject: SubjectInfo;
+  dailyTwist: DailyTwist;
   fallbackBenchmate: {
     username: string;
     title: string;
@@ -129,6 +184,15 @@ export interface DuelGhostRun {
   colorIdx: number;
   shots: RecordedShot[];
   createdAt: number;
+}
+
+export interface OfficialDailyGradeRecord {
+  grade: OfficialGrade;
+  score: number;
+  opponentScore: number;
+  difficulty: AiDifficulty;
+  twistId: DailyTwistId;
+  completedAt: number;
 }
 
 export interface ClassMonitorInfo {
@@ -174,6 +238,8 @@ export interface PlayerProfile {
   bestEndlessPage: number;
   matchesPlayed: number;
   duelWins: number;
+  defeatedMidAi: boolean;
+  defeatedHardAi: boolean;
   unlockedFlairs: FlairId[];
   activeFlairId: FlairId | null;
 }
@@ -184,6 +250,8 @@ export interface InitResponse {
   subredditName: string | null;
   postId: string | null;
   dateInfo: DailyDateInfo;
+  dailyTwist: DailyTwist;
+  officialGrade: OfficialDailyGradeRecord | null;
   currentUser: PlayerProfile;
   classMonitor: ClassMonitorInfo | null;
   ghostOpponent: DuelGhostRun | null;
@@ -197,6 +265,7 @@ export interface SubmitDuelRequest {
   isoDate: string;
   score: number;
   opponentScore: number;
+  difficulty?: AiDifficulty;
   colorIdx: number;
   shots: RecordedShot[];
   marks: Array<{ pageIndex: number; x: number; y: number; hit: boolean }>;
@@ -215,6 +284,8 @@ export interface SubmitMatchResponse {
   ok: boolean;
   profile: PlayerProfile;
   flairAward: FlairAwardResult;
+  officialGrade?: OfficialDailyGradeRecord | null;
+  officialGradeLockedNow?: boolean;
   classMonitor: ClassMonitorInfo | null;
   endlessLeaderboard: EndlessLeaderboardEntry[];
 }

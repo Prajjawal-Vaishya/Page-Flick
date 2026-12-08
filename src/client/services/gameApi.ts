@@ -1,7 +1,10 @@
-import { computeFlairUpdate } from '../../shared/flairs';
+import { computeFlairUpdate, normalizeFlairIds } from '../../shared/flairs';
 import { getUTCDateInfo } from '../../shared/prng';
+import { computeOfficialGrade } from '../../shared/scorecard';
 import { getMarginStampText } from '../../shared/stamps';
+import { getDailyTwist } from '../../shared/textbook';
 import type {
+  AiDifficulty,
   ClassMonitorInfo,
   EndlessLeaderboardEntry,
   FlairId,
@@ -9,6 +12,7 @@ import type {
   MarginStamp,
   MarginStampRequest,
   MarginStampResponse,
+  OfficialDailyGradeRecord,
   PencilMark,
   PlayerProfile,
   SubmitCommentRequest,
@@ -18,9 +22,10 @@ import type {
   SubmitMatchResponse,
 } from '../../shared/types';
 
-const LOCAL_PROFILE_KEY = 'pageflick_local_profile_v2';
+const LOCAL_PROFILE_KEY = 'pageflick_local_profile_v3';
 const LOCAL_STAMPS_KEY = 'pageflick_local_stamps_v2';
 const LOCAL_LB_KEY = 'pageflick_local_endless_lb_v2';
+const LOCAL_GRADE_PREFIX = 'pageflick_local_grade_v2_';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -42,7 +47,24 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
   const raw = safeStorageGet(LOCAL_PROFILE_KEY);
   if (raw) {
     try {
-      return JSON.parse(raw) as PlayerProfile & { lastPlayedDay?: string };
+      const parsed = JSON.parse(raw) as Partial<PlayerProfile & { lastPlayedDay?: string }>;
+      return {
+        username: parsed.username ?? 'LocalScholar',
+        displayName: parsed.displayName ?? 'You',
+        snoovatarUrl: parsed.snoovatarUrl ?? null,
+        isLoggedIn: Boolean(parsed.isLoggedIn),
+        currentStreak: parsed.currentStreak ?? 0,
+        bestDuelScore: parsed.bestDuelScore ?? 0,
+        bestEndlessScore: parsed.bestEndlessScore ?? 0,
+        bestEndlessPage: parsed.bestEndlessPage ?? 0,
+        matchesPlayed: parsed.matchesPlayed ?? 0,
+        duelWins: parsed.duelWins ?? 0,
+        defeatedMidAi: Boolean(parsed.defeatedMidAi),
+        defeatedHardAi: Boolean(parsed.defeatedHardAi),
+        unlockedFlairs: normalizeFlairIds((parsed.unlockedFlairs as string[]) ?? []),
+        activeFlairId: parsed.activeFlairId ?? null,
+        lastPlayedDay: parsed.lastPlayedDay,
+      };
     } catch {
       // fall through
     }
@@ -58,6 +80,8 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
     bestEndlessPage: 0,
     matchesPlayed: 0,
     duelWins: 0,
+    defeatedMidAi: false,
+    defeatedHardAi: false,
     unlockedFlairs: [],
     activeFlairId: null,
   };
@@ -65,6 +89,16 @@ function loadLocalProfile(): PlayerProfile & { lastPlayedDay?: string } {
 
 function saveLocalProfile(p: PlayerProfile & { lastPlayedDay?: string }): void {
   safeStorageSet(LOCAL_PROFILE_KEY, JSON.stringify(p));
+}
+
+function loadLocalGrade(isoDate: string): OfficialDailyGradeRecord | null {
+  const raw = safeStorageGet(`${LOCAL_GRADE_PREFIX}${isoDate}`);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as OfficialDailyGradeRecord;
+  } catch {
+    return null;
+  }
 }
 
 function loadLocalStamps(): Record<number, MarginStamp[]> {
@@ -126,9 +160,9 @@ class GameApiClient {
       return remote;
     }
 
-    // Standalone local fallback (vite dev / offline preview)
     this.isRedditConnected = false;
     const dateInfo = getUTCDateInfo();
+    const dailyTwist = getDailyTwist(dateInfo.isoDate);
     const profile = loadLocalProfile();
     const lb = loadLocalEndlessLb(dateInfo.isoDate);
     const top = lb[0] ?? null;
@@ -139,6 +173,8 @@ class GameApiClient {
       subredditName: null,
       postId: null,
       dateInfo,
+      dailyTwist,
+      officialGrade: loadLocalGrade(dateInfo.isoDate),
       currentUser: profile,
       classMonitor: top
         ? { username: top.username, snoovatarUrl: top.snoovatarUrl, score: top.score, maxPage: top.maxPage }
@@ -176,16 +212,40 @@ class GameApiClient {
       if (remote && remote.ok) return remote;
     }
 
+    const difficulty: AiDifficulty = req.difficulty ?? 'mid';
     const profile = loadLocalProfile();
     const nextStreak = computeNextLocalStreak(profile.lastPlayedDay, profile.currentStreak, req.isoDate);
     const matchesPlayed = profile.matchesPlayed + 1;
-    const duelWins = profile.duelWins + (req.score > req.opponentScore ? 1 : 0);
+    const won = req.score > req.opponentScore;
+    const duelWins = profile.duelWins + (won ? 1 : 0);
     const bestDuelScore = Math.max(profile.bestDuelScore, req.score);
+    const defeatedMidAi = profile.defeatedMidAi || (won && difficulty === 'mid');
+    const defeatedHardAi = profile.defeatedHardAi || (won && difficulty === 'hard');
+
+    const existingGrade = loadLocalGrade(req.isoDate);
+    let officialGrade: OfficialDailyGradeRecord;
+    let officialGradeLockedNow = false;
+    if (existingGrade) {
+      officialGrade = existingGrade;
+    } else {
+      officialGrade = {
+        grade: computeOfficialGrade(req.score, req.opponentScore, difficulty),
+        score: req.score,
+        opponentScore: req.opponentScore,
+        difficulty,
+        twistId: getDailyTwist(req.isoDate).id,
+        completedAt: Date.now(),
+      };
+      safeStorageSet(`${LOCAL_GRADE_PREFIX}${req.isoDate}`, JSON.stringify(officialGrade));
+      officialGradeLockedNow = true;
+    }
 
     const flairUpdate = computeFlairUpdate(profile.unlockedFlairs, {
       matchesPlayed,
       currentStreak: nextStreak,
-      bestEndlessPagesCleared: profile.bestEndlessPage,
+      bestEndlessPage: profile.bestEndlessPage,
+      defeatedMidAi,
+      defeatedHardAi,
     });
 
     const updated = {
@@ -195,6 +255,8 @@ class GameApiClient {
       matchesPlayed,
       duelWins,
       bestDuelScore,
+      defeatedMidAi,
+      defeatedHardAi,
       unlockedFlairs: flairUpdate.unlockedFlairs,
       activeFlairId: flairUpdate.activeFlair?.id ?? null,
     };
@@ -206,6 +268,8 @@ class GameApiClient {
       ok: true,
       profile: updated,
       flairAward: { ...flairUpdate, appliedToSubreddit: false },
+      officialGrade,
+      officialGradeLockedNow,
       classMonitor: top
         ? { username: top.username, snoovatarUrl: top.snoovatarUrl, score: top.score, maxPage: top.maxPage }
         : null,
@@ -226,12 +290,15 @@ class GameApiClient {
     const nextStreak = computeNextLocalStreak(profile.lastPlayedDay, profile.currentStreak, req.isoDate);
     const matchesPlayed = profile.matchesPlayed + 1;
     const bestEndlessScore = Math.max(profile.bestEndlessScore, req.score);
-    const bestEndlessPage = Math.max(profile.bestEndlessPage, req.pagesCleared);
+    const candidatePage = req.pagesCleared > 0 ? Math.max(req.pagesCleared, req.maxPageReached) : 0;
+    const bestEndlessPage = Math.max(profile.bestEndlessPage, candidatePage);
 
     const flairUpdate = computeFlairUpdate(profile.unlockedFlairs, {
       matchesPlayed,
       currentStreak: nextStreak,
-      bestEndlessPagesCleared: bestEndlessPage,
+      bestEndlessPage,
+      defeatedMidAi: profile.defeatedMidAi,
+      defeatedHardAi: profile.defeatedHardAi,
     });
 
     const updated = {
@@ -287,7 +354,9 @@ class GameApiClient {
     const flairUpdate = computeFlairUpdate(profile.unlockedFlairs as FlairId[], {
       matchesPlayed,
       currentStreak: profile.currentStreak,
-      bestEndlessPagesCleared: profile.bestEndlessPage,
+      bestEndlessPage: profile.bestEndlessPage,
+      defeatedMidAi: profile.defeatedMidAi,
+      defeatedHardAi: profile.defeatedHardAi,
     });
     const updated = {
       ...profile,

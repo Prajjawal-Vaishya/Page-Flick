@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
+import { AI_DIFFICULTIES } from '../../shared/constants';
 import {
   buildChallengeLine,
   buildShareableScorecard,
   computeDuelRank,
   computeEndlessRank,
+  computeOfficialGrade,
 } from '../../shared/scorecard';
 import type {
   FlairAwardResult,
   GameMode,
   MarginStampId,
+  OfficialDailyGradeRecord,
   PlayerProfile,
   SubmitCommentResponse,
   TextbookData,
@@ -22,6 +25,9 @@ interface EndResultModalProps {
   textbook: TextbookData;
   profile: PlayerProfile;
   flairAward: FlairAwardResult | null;
+  officialGrade: OfficialDailyGradeRecord | null;
+  officialGradeLockedNow: boolean;
+  subredditName: string | null;
   isRedditConnected: boolean;
   endlessStampedText: string | null;
   stampSubmitting: boolean;
@@ -38,6 +44,9 @@ export function EndResultModal({
   textbook,
   profile,
   flairAward,
+  officialGrade,
+  officialGradeLockedNow,
+  subredditName,
   isRedditConnected,
   endlessStampedText,
   stampSubmitting,
@@ -56,9 +65,16 @@ export function EndResultModal({
     if (!summary) return null;
 
     const isEndless = summary.mode === 'endless';
+    const isDuel = summary.mode === 'duel';
+    const aiCfg = AI_DIFFICULTIES[summary.aiDifficulty];
+
     const rank = isEndless
       ? computeEndlessRank(summary.endlessPagesCleared)
       : computeDuelRank(summary.p1Score);
+
+    const runGrade = isDuel
+      ? computeOfficialGrade(summary.p1Score, summary.p2Score, summary.aiDifficulty)
+      : undefined;
 
     const challengeLine = buildChallengeLine({
       mode: summary.mode,
@@ -76,6 +92,8 @@ export function EndResultModal({
       p1Score: summary.p1Score,
       p2Score: summary.p2Score,
       rank,
+      officialGrade: officialGrade?.grade ?? runGrade,
+      aiDifficulty: summary.aiDifficulty,
       pageOutcomes: summary.pageOutcomes,
       endlessPagesCleared: summary.endlessPagesCleared,
       endlessStreakBest: summary.endlessPeakStreak,
@@ -91,15 +109,19 @@ export function EndResultModal({
             ? 'Solid Exam Run!'
             : 'School Bell Rang!';
     } else if (summary.p1Score > summary.p2Score) {
-      headline = summary.mode === 'duel' ? `You Beat ${summary.p2Name}!` : 'Player 1 Wins!';
+      headline = isDuel
+        ? `Beat ${aiCfg.personaName} (${aiCfg.badge})!`
+        : 'Player 1 Wins!';
     } else if (summary.p2Score > summary.p1Score) {
-      headline = summary.mode === 'duel' ? `${summary.p2Name} Edges Ahead` : 'Player 2 Wins!';
+      headline = isDuel
+        ? `${aiCfg.personaName} (${aiCfg.badge}) Edges Ahead`
+        : 'Player 2 Wins!';
     } else {
-      headline = 'Class Tie!';
+      headline = isDuel ? `Tied ${aiCfg.personaName}!` : 'Class Tie!';
     }
 
-    return { rank, challengeLine, commentText, headline, isEndless };
-  }, [summary, textbook, includeChallenge]);
+    return { rank, runGrade, challengeLine, commentText, headline, isEndless, isDuel, aiCfg };
+  }, [summary, textbook, includeChallenge, officialGrade]);
 
   if (!summary || !computed) {
     return <section className="overlay hidden" aria-label="Match Results" />;
@@ -119,14 +141,25 @@ export function EndResultModal({
     }
   };
 
+  const displayGrade = officialGrade?.grade ?? computed.runGrade;
+  const subDisplay = subredditName ? `r/${subredditName}` : 'r/YourSubreddit';
+
   return (
     <section className="overlay" aria-label="Match Results">
       <div className="notebook-card end-card">
         <div className="result-header">
-          <div className="rank-stamp">{computed.rank}</div>
+          <div className="result-badges-row">
+            <div className="rank-stamp">{computed.rank}</div>
+            {computed.isDuel && displayGrade && (
+              <div className="grade-stamp-pill">
+                Official Grade: <strong>{displayGrade}</strong>
+                {officialGradeLockedNow ? ' • Locked!' : officialGrade ? ' • Today' : ''}
+              </div>
+            )}
+          </div>
           <h2 className="result-headline">{computed.headline}</h2>
           <p className="result-sub">
-            {textbook.subject.name} • {textbook.dateInfo.fullDate}
+            {textbook.dailyTwist.title} • {textbook.subject.name} • {textbook.dateInfo.shortDate}
           </p>
         </div>
 
@@ -178,7 +211,9 @@ export function EndResultModal({
             <div className="score-col">
               <div className="score-col-user">
                 <AvatarBadge snoovatarUrl={summary.p2Snoovatar} username={summary.p2Name} size={24} />
-                <span className="score-col-name">{summary.p2Name}</span>
+                <span className="score-col-name">
+                  {computed.isDuel ? `${summary.p2Name} (${computed.aiCfg.badge})` : summary.p2Name}
+                </span>
               </div>
               <span className="score-col-val">{summary.p2Score}</span>
               <span className="score-col-detail">
@@ -208,14 +243,14 @@ export function EndResultModal({
             </div>
             <div className="strip-legend">
               <span className="legend-item">
-                <span className="legend-swatch cell-direct" /> Direct (+2)
+                <span className="legend-swatch cell-direct" /> Direct
               </span>
               <span className="legend-item">
                 <span className="legend-swatch cell-edge" /> Edge (+1)
               </span>
               <span className="legend-item">
                 <span className="legend-swatch cell-opp" />{' '}
-                {summary.mode === 'duel' ? 'Opponent' : 'Player 2'}
+                {computed.isDuel ? computed.aiCfg.personaName : 'Player 2'}
               </span>
               <span className="legend-item">
                 <span className="legend-swatch cell-breeze" /> Breeze
@@ -224,7 +259,6 @@ export function EndResultModal({
           </div>
         )}
 
-        {/* Endless Sudden-Death Margin Stamp Picker */}
         {computed.isEndless && summary.endlessFailedPageIndex !== null && (
           <MarginStampTray
             pageNumber={summary.endlessFailedPageIndex + 1}
@@ -237,7 +271,6 @@ export function EndResultModal({
           />
         )}
 
-        {/* Scorecard & Challenge the Thread Preview */}
         <div className="comment-preview-box">
           <div className="comment-preview-head">
             <span>Thread Scorecard Preview</span>
@@ -278,7 +311,7 @@ export function EndResultModal({
             </div>
           ) : (
             <button
-              className="tactile-btn btn-share"
+              className={`tactile-btn btn-share ${commentState === 'posted' ? 'is-posted' : ''}`}
               type="button"
               disabled={commentState === 'posting' || commentState === 'posted'}
               onClick={handleNativePost}
@@ -287,7 +320,7 @@ export function EndResultModal({
                 {commentState === 'posting'
                   ? 'Posting to Thread...'
                   : commentState === 'posted'
-                    ? '✓ Posted Scorecard to Thread!'
+                    ? 'Posted ✓'
                     : 'Post Scorecard to Thread'}
               </span>
             </button>
@@ -315,6 +348,10 @@ export function EndResultModal({
           >
             View Endless Leaderboard &amp; Subreddit Flairs →
           </button>
+
+          <p className="reengage-note">
+            Join <strong>{subDisplay}</strong> for tomorrow&apos;s period
+          </p>
         </div>
       </div>
     </section>

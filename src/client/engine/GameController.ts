@@ -1,16 +1,30 @@
-import { BOOK, FIXED_DT, LAUNCH, LOGICAL_H, LOGICAL_W, SHARPENER_COLORS } from '../../shared/constants';
+import { clampRailX, computeAiShot } from '../../shared/ai';
+import {
+  AI_DIFFICULTIES,
+  ALLOW_RAIL_SLIDE,
+  BOOK,
+  CANCEL_SHOT_DEADZONE_PX,
+  DEFAULT_SPAWN_X,
+  FIXED_DT,
+  LAUNCH,
+  LAUNCH_Y,
+  LOGICAL_H,
+  LOGICAL_W,
+  SHARPENER_COLORS,
+} from '../../shared/constants';
 import {
   computeDeterministicSpin,
   evaluateShot,
   isInsideBookBounds,
-  planBenchmateShot,
   stepCutterPhysics,
+  type PhysicsStepEvents,
   type PlannedBenchmateShot,
 } from '../../shared/physics';
 import { clamp, mulberry32 } from '../../shared/prng';
 import type { ShotHighlight } from '../../shared/scorecard';
 import { generateDailyTextbook, generateEndlessPage } from '../../shared/textbook';
 import type {
+  AiDifficulty,
   ClassMonitorInfo,
   DailyDateInfo,
   DuelGhostRun,
@@ -25,14 +39,33 @@ import type {
   TextbookData,
   TextbookPage,
 } from '../../shared/types';
-import type { FlipState } from './bookRenderer';
-import { buildDeskBuffer } from './deskRenderer';
-import { renderGameScene, type StampOverlay } from './gameRenderer';
+import { buildPageCacheCanvas, type FlipState } from './bookRenderer';
+import { getClampedDpr, mapClientPointToLogical, resizeCanvasToContainer } from './canvasUtils';
+import { buildDeskCacheCanvas } from './deskRenderer';
+import {
+  renderGameScene,
+  type Particle,
+  type ParticleKind,
+  type StampOverlay,
+} from './gameRenderer';
 import { SoundEngine } from './sound';
+
+const MAX_PARTICLES = 20;
+const POST_SETTLE_BEAT_SECONDS = 0.18;
+const MAX_PULL_DIST = 105;
+const MIN_LAUNCH_SPEED = CANCEL_SHOT_DEADZONE_PX * LAUNCH.powerScale;
+const MAX_LAUNCH_SPEED = LAUNCH.maxPull * LAUNCH.powerScale;
+const MIN_UPWARD_VY = -1.5;
+
+export function isForcedLandscape(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
+}
 
 export interface HudSnapshot {
   screen: 'start' | 'playing' | 'end';
   mode: GameMode;
+  aiDifficulty: AiDifficulty;
   p1Name: string;
   p1Snoovatar: string | null;
   p1Color: SharpenerColor;
@@ -43,8 +76,9 @@ export interface HudSnapshot {
   p2Score: number;
   activePlayer: 0 | 1;
   pageNumber: number;
-  totalPages: number | null; // null for Endless
+  totalPages: number | null;
   tierLabel: string;
+  twistBadge: string;
   consecutiveMisses: number;
   bullseyeStreak: number;
   muted: boolean;
@@ -58,6 +92,7 @@ export interface MissPromptEvent {
 
 export interface MatchSummary {
   mode: GameMode;
+  aiDifficulty: AiDifficulty;
   p1Name: string;
   p1Snoovatar: string | null;
   p1Score: number;
@@ -89,7 +124,10 @@ export class GameController {
   private canvas: HTMLCanvasElement;
   private stageWrap: HTMLElement;
   private ctx: CanvasRenderingContext2D;
-  private deskBuffer: HTMLCanvasElement | null = null;
+  private deskCacheCanvas: HTMLCanvasElement | null = null;
+  private pageCacheCanvas: HTMLCanvasElement | null = null;
+  private pageCacheKey = '';
+  private currentDpr = 1;
   public readonly sound = new SoundEngine();
 
   private callbacks: ControllerCallbacks;
@@ -100,13 +138,11 @@ export class GameController {
 
   private currentUser: PlayerProfile | null = null;
   private classMonitor: ClassMonitorInfo | null = null;
-  private ghostOpponent: DuelGhostRun | null = null;
-  private ghostShotsByPage = new Map<number, RecordedShot[]>();
-  private ghostCursorByPage = new Map<number, number>();
 
   private screen: 'start' | 'playing' | 'end' = 'start';
   private mode: GameMode = 'duel';
-  private phase: 'aim' | 'ai_aim' | 'sliding' | 'stamp' | 'flipping' = 'aim';
+  private aiDifficulty: AiDifficulty = 'mid';
+  private phase: 'aim' | 'ai_aim' | 'sliding' | 'settle' | 'stamp' | 'flipping' = 'aim';
   private p1ColorIdx = 0;
   private p2ColorIdx = 1;
   private pageIndex = 0;
@@ -118,10 +154,10 @@ export class GameController {
   ];
   private pageOutcomes: PageOutcome[] = [];
   private consecutiveMisses = 0;
-  private aiConsecutiveHits = 0;
   private endlessBullseyeStreak = 0;
   private endlessPeakStreak = 0;
   private aiRng = mulberry32(12345);
+  private particleRng = mulberry32(9911);
   private showOnboardingHint = true;
 
   private recordedShots: RecordedShot[] = [];
@@ -129,9 +165,16 @@ export class GameController {
   private p1HitHighlights: ShotHighlight[] = [];
   private sessionMarksByPage: Record<number, SessionMark[]> = {};
 
+  private currentTurnSpawnX: number = DEFAULT_SPAWN_X;
+  private activePointerId: number | null = null;
+  private dragOrigin = { x: 0, y: 0 };
+  private dragCurrent = { x: 0, y: 0 };
+  private isAiming = false;
+  private lockedAim = { vx: 0, vy: 0, powerRatio: 0, isLockedMax: false };
+
   private cutter: { x: number; y: number; vx: number; vy: number; angle: number; spin: number } = {
-    x: BOOK.spineX,
-    y: LAUNCH.y,
+    x: DEFAULT_SPAWN_X,
+    y: LAUNCH_Y,
     vx: 0,
     vy: 0,
     angle: 0,
@@ -146,22 +189,53 @@ export class GameController {
   } = {
     active: false,
     pointerId: null,
-    pullX: BOOK.spineX,
-    pullY: LAUNCH.y,
+    pullX: DEFAULT_SPAWN_X,
+    pullY: LAUNCH_Y,
     invalidForward: false,
   };
-  private currentLaunchMeta: { startX: number; powerNorm: number } = { startX: BOOK.spineX, powerNorm: 0 };
+  private currentLaunchMeta: { startX: number; powerNorm: number } = {
+    startX: DEFAULT_SPAWN_X,
+    powerNorm: 0,
+  };
 
   private aiAnim: { timer: number; plan: PlannedBenchmateShot | null } = { timer: 0, plan: null };
+  private settleTimer = 0;
+  private wetTickCounter = 0;
   private stamp: StampOverlay | null = null;
   private flip: FlipState | null = null;
   private bannerTimer = 0;
   private clock = 0;
 
+  private particles: Particle[] = Array.from({ length: MAX_PARTICLES }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    size: 2,
+    life: 0,
+    maxLife: 0.4,
+    color: '#e5929c',
+    kind: 'eraser',
+  }));
+  private particleCursor = 0;
+
+  private stepEvents: PhysicsStepEvents = {
+    hitEraser: false,
+    hitRuler: false,
+    onWetPaper: false,
+    inSpine: false,
+    bounced: false,
+    impactX: 0,
+    impactY: 0,
+  };
+
   private rafId = 0;
   private lastTimestamp = 0;
   private accumulator = 0;
+  private isPausedHidden = false;
   private destroyed = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -174,7 +248,8 @@ export class GameController {
     this.ctx = canvas.getContext('2d')!;
     this.callbacks = callbacks;
     this.textbook = generateDailyTextbook(dateInfo);
-    this.deskBuffer = buildDeskBuffer();
+    this.currentDpr = getClampedDpr();
+    this.deskCacheCanvas = buildDeskCacheCanvas(this.currentDpr);
 
     this.attachEvents();
     this.resizeCanvas();
@@ -185,11 +260,16 @@ export class GameController {
   public destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('resize', this.resizeCanvas);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
+    window.removeEventListener('blur', this.resetAimState);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
   }
 
   public syncServerData(params: {
@@ -206,11 +286,9 @@ export class GameController {
     }
     this.currentUser = params.currentUser;
     this.classMonitor = params.classMonitor;
-    this.ghostOpponent = params.ghostOpponent;
     this.communityMarksByPage = params.communityMarksByPage;
     this.stampsByPage = params.marginStampsByPage;
 
-    // Merge server community marks onto daily textbook pages
     for (const page of this.textbook.pages) {
       const serverMarks = this.communityMarksByPage[page.index];
       if (serverMarks && serverMarks.length > 0) {
@@ -218,16 +296,7 @@ export class GameController {
       }
     }
 
-    // Index real Redditor ghost shots by page for exact playback
-    this.ghostShotsByPage.clear();
-    if (this.ghostOpponent) {
-      for (const shot of this.ghostOpponent.shots) {
-        const list = this.ghostShotsByPage.get(shot.pageIndex) ?? [];
-        list.push(shot);
-        this.ghostShotsByPage.set(shot.pageIndex, list);
-      }
-    }
-
+    this.invalidatePageCache();
     this.emitHud();
   }
 
@@ -242,20 +311,28 @@ export class GameController {
     if (stamps.length > 0) {
       this.stampsByPage[pageIndex] = stamps;
     }
+    if (pageIndex === this.pageIndex) {
+      this.invalidatePageCache();
+    }
   }
 
   public addLiveMarginStamp(stamp: MarginStamp): void {
     const existing = this.stampsByPage[stamp.pageIndex] ?? [];
     this.stampsByPage[stamp.pageIndex] = [stamp, ...existing.filter((s) => s.id !== stamp.id)].slice(0, 12);
     this.sound.playPencilDoodle();
+    if (stamp.pageIndex === this.pageIndex) {
+      this.invalidatePageCache();
+    }
   }
 
   public setP1ColorIndex(idx: number): void {
     this.p1ColorIdx = idx;
-    this.p2ColorIdx =
-      this.ghostOpponent && this.ghostOpponent.colorIdx !== idx
-        ? this.ghostOpponent.colorIdx
-        : (idx + 1) % SHARPENER_COLORS.length;
+    this.p2ColorIdx = (idx + 1) % SHARPENER_COLORS.length;
+    this.emitHud();
+  }
+
+  public setAiDifficulty(difficulty: AiDifficulty): void {
+    this.aiDifficulty = difficulty;
     this.emitHud();
   }
 
@@ -269,15 +346,18 @@ export class GameController {
   public returnToCover(): void {
     this.screen = 'start';
     this.phase = 'aim';
-    this.drag.active = false;
+    this.resetAimState();
     this.bannerTimer = 0;
     this.callbacks.onBannerChange(null);
     this.callbacks.onMissPrompt(null);
     this.emitHud();
   }
 
-  public startMatch(mode: GameMode): void {
+  public startMatch(mode: GameMode, aiDifficulty?: AiDifficulty): void {
     this.sound.unlock();
+    if (aiDifficulty) {
+      this.aiDifficulty = aiDifficulty;
+    }
     this.mode = mode;
     this.screen = 'playing';
     this.pageIndex = 0;
@@ -289,31 +369,97 @@ export class GameController {
     ];
     this.pageOutcomes = [];
     this.consecutiveMisses = 0;
-    this.aiConsecutiveHits = 0;
     this.endlessBullseyeStreak = 0;
     this.endlessPeakStreak = 0;
-    this.aiRng = mulberry32(this.textbook.seedHash);
-    this.ghostCursorByPage.clear();
+    this.aiRng = mulberry32(
+      this.textbook.seedHash ^ (this.aiDifficulty === 'hard' ? 0x9e37 : this.aiDifficulty === 'mid' ? 0x517c : 0x1337),
+    );
     this.recordedShots = [];
     this.recordedMarks = [];
     this.p1HitHighlights = [];
     this.sessionMarksByPage = {};
     this.stamp = null;
     this.flip = null;
+    this.settleTimer = 0;
     this.showOnboardingHint = true;
+    for (const p of this.particles) p.active = false;
 
     if (mode === 'endless') {
       this.endlessPages.clear();
       this.getPage(0);
     }
 
-    this.p2ColorIdx =
-      mode === 'duel' && this.ghostOpponent && this.ghostOpponent.colorIdx !== this.p1ColorIdx
-        ? this.ghostOpponent.colorIdx
-        : (this.p1ColorIdx + 1) % SHARPENER_COLORS.length;
-
+    this.p2ColorIdx = (this.p1ColorIdx + 1) % SHARPENER_COLORS.length;
+    this.invalidatePageCache();
     this.callbacks.onMissPrompt(null);
     this.prepareTurn();
+  }
+
+  private invalidatePageCache(): void {
+    this.pageCacheKey = '';
+  }
+
+  private ensurePageCache(page: TextbookPage): void {
+    const stamps = this.stampsByPage[page.index] ?? [];
+    const marks = this.sessionMarksByPage[page.index] ?? [];
+    const nextKey = `${this.textbook.dateInfo.isoDate}|${this.mode}|${page.index}|${stamps.length}|${marks.length}|${this.currentDpr}`;
+    if (nextKey === this.pageCacheKey && this.pageCacheCanvas) {
+      return;
+    }
+    this.pageCacheCanvas = buildPageCacheCanvas({
+      textbook: this.textbook,
+      page,
+      sessionMarks: marks,
+      marginStamps: stamps,
+      mode: this.mode,
+      dpr: this.currentDpr,
+      existingCanvas: this.pageCacheCanvas,
+    });
+    this.pageCacheKey = nextKey;
+  }
+
+  private emitParticles(kind: ParticleKind, x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+
+      const ang = this.particleRng() * Math.PI * 2;
+      const spd = kind === 'water' ? 0.6 + this.particleRng() * 1.4 : 1.4 + this.particleRng() * 3.1;
+      p.active = true;
+      p.x = x + (this.particleRng() - 0.5) * 8;
+      p.y = y + (this.particleRng() - 0.5) * 8;
+      p.vx = Math.cos(ang) * spd;
+      p.vy = Math.sin(ang) * spd;
+      p.kind = kind;
+      p.life = 0;
+      p.maxLife = kind === 'water' ? 0.34 : 0.42;
+      p.size = kind === 'ruler' ? 2.4 : kind === 'direct' ? 2.8 : 2.6;
+      if (kind === 'eraser') {
+        p.color = i % 2 === 0 ? '#e5929c' : '#d26b79';
+      } else if (kind === 'ruler') {
+        p.color = i % 2 === 0 ? '#d9b372' : '#b28240';
+      } else if (kind === 'water') {
+        p.color = 'rgba(116, 174, 214, 0.8)';
+      } else {
+        p.color = i % 2 === 0 ? '#c9382c' : '#ea5d4f';
+      }
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.92;
+      p.vy *= 0.92;
+    }
   }
 
   private getPage(index: number): TextbookPage {
@@ -345,10 +491,7 @@ export class GameController {
     if (this.mode === 'endless') {
       return this.classMonitor ? `u/${this.classMonitor.username}` : 'Target: Pg 10';
     }
-    if (this.ghostOpponent) {
-      return `u/${this.ghostOpponent.username}`;
-    }
-    return `u/${this.textbook.fallbackBenchmate.username}`;
+    return AI_DIFFICULTIES[this.aiDifficulty].personaName;
   }
 
   private getActiveColor(): SharpenerColor {
@@ -365,23 +508,20 @@ export class GameController {
     this.callbacks.onHudChange({
       screen: this.screen,
       mode: this.mode,
+      aiDifficulty: this.aiDifficulty,
       p1Name: this.getPlayerDisplayName(0),
       p1Snoovatar: this.mode === 'passplay' ? null : (this.currentUser?.snoovatarUrl ?? null),
       p1Color: SHARPENER_COLORS[this.p1ColorIdx],
       p1Score: this.scores[0],
       p2Name: this.getPlayerDisplayName(1),
-      p2Snoovatar:
-        this.mode === 'duel'
-          ? (this.ghostOpponent?.snoovatarUrl ?? null)
-          : this.mode === 'endless'
-            ? (this.classMonitor?.snoovatarUrl ?? null)
-            : null,
+      p2Snoovatar: this.mode === 'endless' ? (this.classMonitor?.snoovatarUrl ?? null) : null,
       p2Color: SHARPENER_COLORS[this.p2ColorIdx],
       p2Score: this.mode === 'endless' ? (this.classMonitor?.score ?? 0) : this.scores[1],
       activePlayer: this.activePlayer,
       pageNumber: this.pageIndex + 1,
       totalPages: this.mode === 'endless' ? null : 10,
       tierLabel: page.tierLabel,
+      twistBadge: this.textbook.dailyTwist.shortBadge,
       consecutiveMisses: this.consecutiveMisses,
       bullseyeStreak: this.endlessBullseyeStreak,
       muted: this.sound.muted,
@@ -389,14 +529,17 @@ export class GameController {
   }
 
   private prepareTurn(): void {
-    this.cutter.x = BOOK.spineX;
-    this.cutter.y = LAUNCH.y;
+    this.currentTurnSpawnX = DEFAULT_SPAWN_X;
+    this.cutter.x = this.currentTurnSpawnX;
+    this.cutter.y = LAUNCH_Y;
     this.cutter.vx = 0;
     this.cutter.vy = 0;
     this.cutter.angle = 0;
     this.cutter.spin = 0;
-    this.drag.active = false;
+    this.resetAimState();
     this.stamp = null;
+    this.settleTimer = 0;
+    this.wetTickCounter = 0;
 
     this.emitHud();
 
@@ -404,52 +547,28 @@ export class GameController {
       this.phase = 'ai_aim';
       this.canvas.classList.add('is-locked');
       const page = this.getPage(this.pageIndex);
-      const plan = this.resolveOpponentShot(page);
+      const plan = computeAiShot(
+        this.aiDifficulty,
+        page,
+        this.aiRng,
+        this.currentTurnSpawnX,
+      );
       this.cutter.x = plan.startX;
       this.aiAnim = { timer: 0, plan };
-      const oppName = this.getPlayerDisplayName(1);
-      this.showBanner(
-        this.ghostOpponent
-          ? `${oppName}'s recorded flick...`
-          : `${oppName} is lining up...`,
-        1.25,
-      );
+      const cfg = AI_DIFFICULTIES[this.aiDifficulty];
+      this.showBanner(`${cfg.personaName} (${cfg.badge}) is lining up...`, 1.25);
     } else {
       this.phase = 'aim';
       this.canvas.classList.remove('is-locked');
+      const page = this.getPage(this.pageIndex);
       const label =
         this.mode === 'passplay'
           ? `${this.getPlayerDisplayName(this.activePlayer)}'s Turn`
           : this.mode === 'endless'
-            ? `Page ${this.pageIndex + 1} (${this.getPage(this.pageIndex).tierLabel}) — Don't miss!`
-            : 'Your Turn — Hit the diagram';
+            ? `Page ${this.pageIndex + 1} (${page.tierLabel}) — Don't miss!`
+            : `Page ${this.pageIndex + 1}/10 — Hit the diagram`;
       this.showBanner(label, 1.8);
     }
-  }
-
-  private resolveOpponentShot(page: TextbookPage): PlannedBenchmateShot {
-    const ghostShots = this.ghostShotsByPage.get(page.index);
-    const cursor = this.ghostCursorByPage.get(page.index) ?? 0;
-    if (ghostShots && cursor < ghostShots.length) {
-      const rec = ghostShots[cursor];
-      this.ghostCursorByPage.set(page.index, cursor + 1);
-      return {
-        startX: clamp(rec.startX, LAUNCH.minX, LAUNCH.maxX),
-        pullX: rec.startX - rec.vx / LAUNCH.powerScale,
-        pullY: LAUNCH.y - rec.vy / LAUNCH.powerScale,
-        vx: rec.vx,
-        vy: rec.vy,
-        powerNorm: rec.powerNorm,
-        spin: rec.spin,
-      };
-    }
-
-    return planBenchmateShot(
-      page,
-      this.aiRng,
-      this.textbook.fallbackBenchmate.skill,
-      this.aiConsecutiveHits,
-    );
   }
 
   private launchSharpener(startX: number, vx: number, vy: number, powerNorm: number, spin: number): void {
@@ -473,9 +592,9 @@ export class GameController {
       const list = this.sessionMarksByPage[page.index] ?? [];
       list.push({ x: this.cutter.x, y: this.cutter.y, color: activeColor.ink });
       this.sessionMarksByPage[page.index] = list;
+      this.invalidatePageCache();
     }
 
-    // Record P1's shot for Duel ghost uploads + community pencil marks
     if (this.activePlayer === 0) {
       if (this.mode === 'duel') {
         this.recordedShots.push({
@@ -506,12 +625,14 @@ export class GameController {
     if (result.type === 'direct' || result.type === 'edge') {
       const isDirect = result.type === 'direct';
       this.scores[this.activePlayer] += result.points;
-      if (isDirect) this.stats[this.activePlayer].direct++;
-      else this.stats[this.activePlayer].edge++;
+      if (isDirect) {
+        this.stats[this.activePlayer].direct++;
+        this.emitParticles('direct', this.cutter.x, this.cutter.y, 8);
+      } else {
+        this.stats[this.activePlayer].edge++;
+      }
 
       this.consecutiveMisses = 0;
-      if (this.activePlayer === 1) this.aiConsecutiveHits++;
-      else this.aiConsecutiveHits = 0;
 
       if (this.mode === 'endless') {
         if (isDirect) {
@@ -543,7 +664,7 @@ export class GameController {
       this.stamp = {
         x: stampX,
         y: stampY,
-        text: isDirect ? '✓ DIRECT HIT! +2' : '✓ EDGE TOUCH! +1',
+        text: isDirect ? `✓ DIRECT HIT! +${result.points}` : '✓ EDGE TOUCH! +1',
         subtext:
           this.mode === 'endless'
             ? isDirect && this.endlessBullseyeStreak >= 2
@@ -557,14 +678,11 @@ export class GameController {
         duration: 0.76,
       };
     } else {
-      // Miss!
       this.stats[this.activePlayer].misses++;
       this.consecutiveMisses++;
-      this.aiConsecutiveHits = 0;
       this.sound.playMiss();
       this.emitHud();
 
-      // Trigger Class Margin Stamp opportunity whenever a human player misses
       if (this.activePlayer === 0) {
         const primaryDiag = page.diagrams[0]?.shortName ?? 'Diagram';
         this.callbacks.onMissPrompt({
@@ -656,7 +774,6 @@ export class GameController {
     }
 
     if (this.p1HitHighlights.length === 0) return null;
-    // Prefer Direct Hits on the latest (hardest) page for great "Beat my 14 pts on Page 7's Microscope" lines
     const sorted = [...this.p1HitHighlights].sort((a, b) => {
       const scoreA = (a.resultType === 'direct' ? 100 : 0) + a.pageIndex;
       const scoreB = (b.resultType === 'direct' ? 100 : 0) + b.pageIndex;
@@ -675,12 +792,13 @@ export class GameController {
 
     const summary: MatchSummary = {
       mode: this.mode,
+      aiDifficulty: this.aiDifficulty,
       p1Name: this.getPlayerDisplayName(0),
       p1Snoovatar: this.mode === 'passplay' ? null : (this.currentUser?.snoovatarUrl ?? null),
       p1Score: this.scores[0],
       p1Stats: { ...this.stats[0] },
       p2Name: this.getPlayerDisplayName(1),
-      p2Snoovatar: this.mode === 'duel' ? (this.ghostOpponent?.snoovatarUrl ?? null) : null,
+      p2Snoovatar: null,
       p2Score: this.scores[1],
       p2Stats: { ...this.stats[1] },
       pageOutcomes: [...this.pageOutcomes],
@@ -691,7 +809,7 @@ export class GameController {
       highlight: this.pickBestHighlight(),
       recordedShots: [...this.recordedShots],
       recordedMarks: [...this.recordedMarks],
-      isBotOpponent: this.mode === 'duel' && !this.ghostOpponent,
+      isBotOpponent: this.mode === 'duel',
     };
 
     this.callbacks.onMatchEnd(summary);
@@ -703,6 +821,7 @@ export class GameController {
 
   private updateSimulation(dt: number): void {
     this.clock += dt;
+    this.updateParticles(dt);
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
@@ -715,7 +834,7 @@ export class GameController {
 
     if (this.phase === 'ai_aim' && this.aiAnim.plan) {
       this.aiAnim.timer += dt;
-      if (this.aiAnim.timer >= 1.08) {
+      if (this.aiAnim.timer >= 1.05) {
         const p = this.aiAnim.plan;
         this.lastLaunchVx = p.vx;
         this.lastLaunchVy = p.vy;
@@ -724,11 +843,36 @@ export class GameController {
       }
     } else if (this.phase === 'sliding') {
       const page = this.getPage(this.pageIndex);
-      const bounced = stepCutterPhysics(this.cutter, page.obstacles, page.spineFactor);
-      if (bounced) {
-        this.sound.playBounce();
+      stepCutterPhysics(this.cutter, page.obstacles, page.spineFactor, {
+        waterZones: page.waterZones,
+        spineHalfWidth: page.spineHalfWidth,
+        events: this.stepEvents,
+      });
+
+      if (this.stepEvents.hitEraser) {
+        this.sound.playEraserBounce();
+        this.emitParticles('eraser', this.stepEvents.impactX, this.stepEvents.impactY, 5);
       }
+      if (this.stepEvents.hitRuler) {
+        this.sound.playRulerClack();
+        this.emitParticles('ruler', this.stepEvents.impactX, this.stepEvents.impactY, 5);
+      }
+      if (this.stepEvents.onWetPaper) {
+        this.wetTickCounter++;
+        if (this.wetTickCounter % 4 === 1) {
+          this.emitParticles('water', this.cutter.x, this.cutter.y, 2);
+          this.sound.playWetSwish();
+        }
+      }
+
       if (this.cutter.vx === 0 && this.cutter.vy === 0) {
+        // 180ms post-settle beat before stamping result & flipping page
+        this.phase = 'settle';
+        this.settleTimer = POST_SETTLE_BEAT_SECONDS;
+      }
+    } else if (this.phase === 'settle') {
+      this.settleTimer -= dt;
+      if (this.settleTimer <= 0) {
         this.resolveStoppedShot();
       }
     } else if (this.phase === 'stamp' && this.stamp) {
@@ -741,13 +885,14 @@ export class GameController {
       if (this.flip.progress >= 1) {
         this.pageIndex++;
         this.flip = null;
+        this.invalidatePageCache();
         this.prepareTurn();
       }
     }
   }
 
   private loop = (ts: number): void => {
-    if (this.destroyed) return;
+    if (this.destroyed || this.isPausedHidden) return;
     if (!this.lastTimestamp) this.lastTimestamp = ts;
     const frameDt = Math.min(0.05, (ts - this.lastTimestamp) / 1000);
     this.lastTimestamp = ts;
@@ -758,12 +903,17 @@ export class GameController {
       this.accumulator -= FIXED_DT;
     }
 
-    renderGameScene(this.ctx, this.deskBuffer, {
+    const currentPage = this.getPage(this.pageIndex);
+    if (this.screen !== 'start' && this.phase !== 'flipping') {
+      this.ensurePageCache(currentPage);
+    }
+
+    renderGameScene(this.ctx, this.deskCacheCanvas, this.pageCacheCanvas, {
       screen: this.screen,
       mode: this.mode,
       phase: this.phase,
       textbook: this.textbook,
-      currentPage: this.getPage(this.pageIndex),
+      currentPage,
       classMonitor: this.classMonitor,
       p1ColorIdx: this.p1ColorIdx,
       activeColor: this.getActiveColor(),
@@ -775,6 +925,7 @@ export class GameController {
       aiAnim: this.aiAnim,
       stamp: this.stamp,
       flip: this.flip,
+      particles: this.particles,
       sessionMarksByPage: this.sessionMarksByPage,
       stampsByPage: this.stampsByPage,
     });
@@ -782,50 +933,89 @@ export class GameController {
     this.rafId = requestAnimationFrame(this.loop);
   };
 
-  public resizeCanvas = (): void => {
-    const rect = this.stageWrap.getBoundingClientRect();
-    const availW = Math.max(260, rect.width);
-    const availH = Math.max(200, rect.height);
-    const targetRatio = LOGICAL_W / LOGICAL_H;
-
-    let cssW = availW;
-    let cssH = availW / targetRatio;
-    if (cssH > availH) {
-      cssH = availH;
-      cssW = availH * targetRatio;
+  private onVisibilityChange = (): void => {
+    if (this.destroyed) return;
+    if (document.hidden) {
+      this.resetAimState();
+      this.isPausedHidden = true;
+      cancelAnimationFrame(this.rafId);
+      this.sound.suspend();
+    } else if (this.isPausedHidden) {
+      this.isPausedHidden = false;
+      this.lastTimestamp = 0;
+      this.accumulator = 0;
+      this.sound.resume();
+      this.rafId = requestAnimationFrame(this.loop);
     }
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.style.width = `${Math.floor(cssW)}px`;
-    this.canvas.style.height = `${Math.floor(cssH)}px`;
-    this.canvas.width = Math.round(LOGICAL_W * dpr);
-    this.canvas.height = Math.round(LOGICAL_H * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
-  private clientToLogical(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect();
-    return {
-      x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
-      y: ((clientY - rect.top) / rect.height) * LOGICAL_H,
-    };
+  private onOrientationChange = (): void => {
+    this.resetAimState();
+    this.resizeCanvas();
+    this.deskCacheCanvas = buildDeskCacheCanvas(this.currentDpr);
+    this.invalidatePageCache();
+  };
+
+  public resizeCanvas = (): void => {
+    const sized = resizeCanvasToContainer(this.canvas, this.stageWrap);
+    this.ctx.setTransform(sized.scaleX, 0, 0, sized.scaleY, 0, 0);
+
+    if (sized.dpr !== this.currentDpr || !this.deskCacheCanvas) {
+      this.currentDpr = sized.dpr;
+      this.deskCacheCanvas = buildDeskCacheCanvas(sized.dpr);
+      this.invalidatePageCache();
+    }
+  };
+
+  private canPlayerAim(): boolean {
+    if (this.screen !== 'playing' || this.phase !== 'aim') return false;
+    if (this.mode === 'duel' && this.activePlayer === 1) return false;
+    return true;
   }
 
+  private toLogicalCoords(clientX: number, clientY: number): { x: number; y: number } {
+    return mapClientPointToLogical(
+      clientX,
+      clientY,
+      this.canvas.getBoundingClientRect(),
+      isForcedLandscape(),
+    );
+  }
+
+  private resetAimState = (): void => {
+    this.activePointerId = null;
+    this.isAiming = false;
+    this.lockedAim = { vx: 0, vy: 0, powerRatio: 0, isLockedMax: false };
+    this.drag.active = false;
+    this.drag.pointerId = null;
+    this.drag.invalidForward = false;
+    this.canvas.classList.remove('is-dragging');
+  };
+
   private onPointerDown = (e: PointerEvent): void => {
-    if (this.screen !== 'playing' || this.phase !== 'aim') return;
-    if (this.mode === 'duel' && this.activePlayer === 1) return;
+    if (!this.canPlayerAim() || this.activePointerId !== null) return;
 
+    e.preventDefault();
     this.sound.unlock();
-    const pt = this.clientToLogical(e.clientX, e.clientY);
-    const distToCutter = Math.hypot(pt.x - this.cutter.x, pt.y - this.cutter.y);
-    const inLaunchStrip = pt.y >= LAUNCH.zoneTop && pt.y <= LOGICAL_H;
-    if (distToCutter > 64 && !inLaunchStrip) return;
+    this.activePointerId = e.pointerId;
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if synthetic pointer event
+    }
 
-    if (distToCutter > 42 && inLaunchStrip) {
-      this.cutter.x = clamp(pt.x, LAUNCH.minX, LAUNCH.maxX);
+    const pos = this.toLogicalCoords(e.clientX, e.clientY);
+    if (ALLOW_RAIL_SLIDE && pos.y >= LAUNCH.zoneTop && pos.y <= LOGICAL_H) {
+      this.currentTurnSpawnX = clampRailX(pos.x);
+      this.cutter.x = this.currentTurnSpawnX;
     }
 
     this.showOnboardingHint = false;
+    this.dragOrigin = pos;
+    this.dragCurrent = pos;
+    this.isAiming = true;
+    this.lockedAim = { vx: 0, vy: 0, powerRatio: 0, isLockedMax: false };
+
     this.drag.active = true;
     this.drag.pointerId = e.pointerId;
     this.drag.pullX = this.cutter.x;
@@ -835,45 +1025,103 @@ export class GameController {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.drag.active || e.pointerId !== this.drag.pointerId) return;
-    const pt = this.clientToLogical(e.clientX, e.clientY);
-    this.drag.pullX = pt.x;
-    this.drag.pullY = pt.y;
-    this.drag.invalidForward = pt.y < this.cutter.y - 14;
+    if (!this.isAiming || e.pointerId !== this.activePointerId) return;
+
+    e.preventDefault();
+    this.dragCurrent = this.toLogicalCoords(e.clientX, e.clientY);
+
+    // Relative pull vector: player can press anywhere on screen (even top/center) and pull back
+    const rawDx = this.dragOrigin.x - this.dragCurrent.x;
+    const rawDy = this.dragOrigin.y - this.dragCurrent.y;
+    const rawDist = Math.hypot(rawDx, rawDy);
+
+    if (rawDist <= CANCEL_SHOT_DEADZONE_PX) {
+      this.lockedAim = { vx: 0, vy: 0, powerRatio: 0, isLockedMax: false };
+      this.drag.pullX = this.cutter.x;
+      this.drag.pullY = this.cutter.y;
+      this.drag.invalidForward = false;
+      return;
+    }
+
+    // Clamp magnitude to MAX_PULL_DIST so crossing the screen edge locks cleanly at 100% power
+    const clampedDist = Math.min(rawDist, MAX_PULL_DIST);
+    const powerRatio = clamp(
+      (clampedDist - CANCEL_SHOT_DEADZONE_PX) / (MAX_PULL_DIST - CANCEL_SHOT_DEADZONE_PX),
+      0.01,
+      1,
+    );
+    const speed = MIN_LAUNCH_SPEED + powerRatio * (MAX_LAUNCH_SPEED - MIN_LAUNCH_SPEED);
+    const vx = (rawDx / rawDist) * speed;
+    const vy = (rawDy / rawDist) * speed;
+
+    if (vy > MIN_UPWARD_VY) {
+      this.lockedAim = { vx: 0, vy: 0, powerRatio: 0, isLockedMax: false };
+      this.drag.invalidForward = true;
+      return;
+    }
+
+    this.lockedAim = {
+      vx,
+      vy,
+      powerRatio,
+      isLockedMax: rawDist >= MAX_PULL_DIST,
+    };
+
+    const visualPull =
+      CANCEL_SHOT_DEADZONE_PX + powerRatio * (LAUNCH.maxPull - CANCEL_SHOT_DEADZONE_PX);
+    this.drag.pullX = this.cutter.x - (rawDx / rawDist) * visualPull;
+    this.drag.pullY = this.cutter.y - (rawDy / rawDist) * visualPull;
+    this.drag.invalidForward = false;
   };
 
-  private onPointerUp = (e: PointerEvent): void => {
-    if (!this.drag.active || e.pointerId !== this.drag.pointerId) return;
-    this.drag.active = false;
-    this.drag.pointerId = null;
-    this.canvas.classList.remove('is-dragging');
+  private finishAim(e: PointerEvent, isCancel: boolean): void {
+    if (!this.isAiming || e.pointerId !== this.activePointerId) return;
 
-    if (this.drag.invalidForward) return;
+    try {
+      if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+        this.canvas.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer event
+    }
 
-    const dx = this.cutter.x - this.drag.pullX;
-    const dy = this.cutter.y - this.drag.pullY;
-    const dist = Math.hypot(dx, dy);
-    if (dist < LAUNCH.minPull) return;
+    const { vx, vy, powerRatio } = this.lockedAim;
+    const wasInvalid = this.drag.invalidForward;
+    this.resetAimState();
 
-    const clamped = Math.min(dist, LAUNCH.maxPull);
-    const speed = clamped * LAUNCH.powerScale;
-    const ang = Math.atan2(dy, dx);
-    const vx = Math.cos(ang) * speed;
-    const vy = Math.sin(ang) * speed;
-    const powerNorm = clamped / LAUNCH.maxPull;
-    const spin = computeDeterministicSpin(vx, powerNorm);
+    // Safe recovery on OS gesture interrupt, forward push, or deadzone release
+    if (isCancel || wasInvalid || powerRatio <= 0 || vy > MIN_UPWARD_VY) return;
 
+    const spin = computeDeterministicSpin(vx, powerRatio);
     this.lastLaunchVx = vx;
     this.lastLaunchVy = vy;
     this.lastLaunchSpin = spin;
-    this.launchSharpener(this.cutter.x, vx, vy, powerNorm, spin);
+    this.launchSharpener(this.currentTurnSpawnX, vx, vy, powerRatio, spin);
+  }
+
+  private onPointerUp = (e: PointerEvent): void => {
+    this.finishAim(e, false);
+  };
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    this.finishAim(e, true);
   };
 
   private attachEvents(): void {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
-    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointermove', this.onPointerMove, { passive: false });
     window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('resize', this.resizeCanvas);
+    window.addEventListener('orientationchange', this.onOrientationChange);
+    window.addEventListener('blur', this.resetAimState);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.resizeCanvas();
+      });
+      this.resizeObserver.observe(this.stageWrap);
+    }
   }
 }

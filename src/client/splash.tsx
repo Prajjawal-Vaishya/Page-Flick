@@ -1,9 +1,10 @@
 import { StrictMode, useEffect, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { requestExpandedMode } from '@devvit/web/client';
-import { SUBJECTS } from '../shared/constants';
+import { AI_DIFFICULTIES, SUBJECTS } from '../shared/constants';
 import { FLAIR_DEFINITIONS } from '../shared/flairs';
 import { getUTCDateInfo } from '../shared/prng';
+import { getDailyTwist } from '../shared/textbook';
 import type { InitResponse } from '../shared/types';
 import { AvatarBadge } from './components/AvatarBadge';
 import { gameApi } from './services/gameApi';
@@ -20,6 +21,8 @@ function SplashCard() {
 
   const dateInfo = data?.dateInfo ?? fallbackDate;
   const subject = SUBJECTS[dateInfo.weekday % SUBJECTS.length] ?? fallbackSubject;
+  const twist = data?.dailyTwist ?? getDailyTwist(dateInfo.isoDate);
+  const officialGrade = data?.officialGrade ?? null;
   const monitor = data?.classMonitor ?? null;
   const user = data?.currentUser ?? null;
   const flair = user?.activeFlairId ? FLAIR_DEFINITIONS[user.activeFlairId] : null;
@@ -39,17 +42,21 @@ function SplashCard() {
         <div className="splash-body">
           <div className="splash-top">
             <span className="edition-pill" style={{ marginBottom: 0 }}>
-              Edition #{dateInfo.editionNumber} • {dateInfo.shortDate} • {subject.name}
+              Page Flick #{dateInfo.editionNumber} • {twist.title}
             </span>
-            <span className="splash-count">
-              {data ? `${data.activePlayersToday} in class today` : 'Daily Classroom'}
-            </span>
+            {officialGrade ? (
+              <span className="official-grade-badge">
+                Grade: {officialGrade.grade} • vs {AI_DIFFICULTIES[officialGrade.difficulty].personaName}
+              </span>
+            ) : (
+              <span className="splash-count">
+                {data ? `${data.activePlayersToday} in class today` : subject.name}
+              </span>
+            )}
           </div>
 
-          <h1 className="splash-title">📖 Page Flick</h1>
-          <p className="splash-desc">
-            Flick your sharpener across the open textbook. Hit a diagram to flip the page — beat today&apos;s benchmate or survive Endless Exam!
-          </p>
+          <h1 className="splash-title">📖 {subject.name}</h1>
+          <p className="splash-desc">{twist.rule}</p>
 
           <div className="splash-monitor-strip">
             <span className="cover-monitor-tag">TODAY&apos;S CLASS MONITOR</span>

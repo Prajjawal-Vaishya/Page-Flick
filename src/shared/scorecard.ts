@@ -1,4 +1,5 @@
-import type { GameMode, PageOutcome, TextbookData } from './types';
+import { AI_DIFFICULTIES } from './constants';
+import type { AiDifficulty, GameMode, OfficialGrade, PageOutcome, TextbookData } from './types';
 
 export interface ShotHighlight {
   pageIndex: number;
@@ -6,19 +7,46 @@ export interface ShotHighlight {
   resultType: 'direct' | 'edge' | 'miss';
 }
 
+export function computeOfficialGrade(
+  score: number,
+  opponentScore: number,
+  difficulty: AiDifficulty = 'mid',
+): OfficialGrade {
+  const won = score > opponentScore;
+  const tied = score === opponentScore;
+  const margin = score - opponentScore;
+
+  if (won) {
+    if (score >= 16 || (difficulty === 'hard' && score >= 13) || margin >= 5) return 'A+';
+    if (score >= 12 || difficulty === 'mid' || difficulty === 'hard') return 'A';
+    if (score >= 8) return 'B';
+    return 'C';
+  }
+
+  if (tied) {
+    if (score >= 14) return 'A';
+    if (score >= 9) return 'B';
+    return 'C';
+  }
+
+  if (score >= 13) return 'B';
+  if (score >= 7) return 'C';
+  return 'Detention';
+}
+
 export function computeDuelRank(score: number): string {
-  if (score >= 14) return '🏆 School Topper';
-  if (score >= 10) return '📏 Class Monitor';
-  if (score >= 6) return '📖 Front Row';
-  return '✏️ Backbencher';
+  if (score >= 14) return '👑 Backbencher';
+  if (score >= 10) return '📐 Class Topper';
+  if (score >= 6) return '📖 Front Bencher';
+  return '✏️ Desk Novice';
 }
 
 export function computeEndlessRank(pagesCleared: number): string {
-  if (pagesCleared >= 13) return '🎓 Topper Zone';
-  if (pagesCleared >= 10) return '🏆 School Topper';
-  if (pagesCleared >= 6) return '📏 Class Monitor';
-  if (pagesCleared >= 3) return '📖 Front Row';
-  return '✏️ Backbencher';
+  if (pagesCleared >= 13) return '👑 Backbencher Legend';
+  if (pagesCleared >= 10) return '👑 Backbencher';
+  if (pagesCleared >= 5) return '📐 Class Topper';
+  if (pagesCleared >= 3) return '📖 Front Bencher';
+  return '✏️ Desk Novice';
 }
 
 export function buildChallengeLine(params: {
@@ -51,6 +79,8 @@ export function buildShareableScorecard(params: {
   p1Score: number;
   p2Score: number;
   rank: string;
+  officialGrade?: OfficialGrade;
+  aiDifficulty?: AiDifficulty;
   pageOutcomes: PageOutcome[];
   endlessPagesCleared?: number;
   endlessStreakBest?: number;
@@ -64,13 +94,16 @@ export function buildShareableScorecard(params: {
     p1Score,
     p2Score,
     rank,
+    officialGrade,
+    aiDifficulty = 'mid',
     pageOutcomes,
     endlessPagesCleared = 0,
     challengeLine,
   } = params;
 
   const edition = textbook.dateInfo.editionNumber;
-  const header = `📖 Page Flick #${edition} — ${textbook.subject.name} (${textbook.dateInfo.shortDate})`;
+  const twistTitle = textbook.dailyTwist.title;
+  const header = `📖 Page Flick #${edition} — ${textbook.subject.name} • ${twistTitle} (${textbook.dateInfo.shortDate})`;
 
   if (mode === 'endless') {
     const clearedBadges = Array.from({ length: Math.min(10, endlessPagesCleared) }, () => '🟩').join(' ');
@@ -89,10 +122,20 @@ export function buildShareableScorecard(params: {
     return '⬜';
   }).join(' ');
 
-  const vsLine =
-    mode === 'duel'
-      ? `Duel: ${p1Name} ${p1Score} – ${p2Score} ${p2Name} | ${rank}`
-      : `Pass & Play: ${p1Name} ${p1Score} – ${p2Score} ${p2Name} | ${rank}`;
+  let vsLine: string;
+  if (mode === 'duel') {
+    const aiCfg = AI_DIFFICULTIES[aiDifficulty];
+    const grade = officialGrade ?? computeOfficialGrade(p1Score, p2Score, aiDifficulty);
+    if (p1Score > p2Score) {
+      vsLine = `Beat the ${aiCfg.personaName} (${aiCfg.badge}) ${p1Score}–${p2Score} on ${twistTitle} — Grade: ${grade}`;
+    } else if (p1Score === p2Score) {
+      vsLine = `Tied ${aiCfg.personaName} (${aiCfg.badge}) ${p1Score}–${p2Score} on ${twistTitle} — Grade: ${grade}`;
+    } else {
+      vsLine = `Faced ${aiCfg.personaName} (${aiCfg.badge}) ${p1Score}–${p2Score} on ${twistTitle} — Grade: ${grade}`;
+    }
+  } else {
+    vsLine = `Pass & Play: ${p1Name} ${p1Score} – ${p2Score} ${p2Name} | ${rank}`;
+  }
 
   return [header, vsLine, `📄 ${squares}`, `💬 ${challengeLine}`].join('\n');
 }

@@ -1,13 +1,14 @@
-import { BOOK, LAUNCH, LOGICAL_H, LOGICAL_W } from '../../shared/constants';
+import { LAUNCH, LOGICAL_H, LOGICAL_W } from '../../shared/constants';
 import { mulberry32 } from '../../shared/prng';
 import type { ClassMonitorInfo, TextbookData } from '../../shared/types';
-import { roundRectPath } from './canvasUtils';
+import { createOffscreenLayer, getClampedDpr, roundRectPath } from './canvasUtils';
 
-export function buildDeskBuffer(): HTMLCanvasElement {
-  const off = document.createElement('canvas');
-  off.width = LOGICAL_W;
-  off.height = LOGICAL_H;
-  const g = off.getContext('2d')!;
+/**
+ * Layer 1 Offscreen Cache: Renders the static oak school desk, wood grain,
+ * launch rail groove, resting ruler, resting pencil, and vignette once on init/resize.
+ */
+export function buildDeskCacheCanvas(dpr = getClampedDpr()): HTMLCanvasElement {
+  const { canvas: off, ctx: g } = createOffscreenLayer(LOGICAL_W, LOGICAL_H, dpr);
 
   const grad = g.createLinearGradient(0, 0, LOGICAL_W, LOGICAL_H);
   grad.addColorStop(0, '#8f613b');
@@ -41,11 +42,11 @@ export function buildDeskBuffer(): HTMLCanvasElement {
   g.lineTo(LOGICAL_W, 456);
   g.stroke();
 
-  g.fillStyle = 'rgba(42, 22, 9, 0.18)';
+  g.fillStyle = 'rgba(42, 22, 9, 0.2)';
   roundRectPath(g, LAUNCH.minX - 18, LAUNCH.y - 3, LAUNCH.maxX - LAUNCH.minX + 36, 6, 3);
   g.fill();
 
-  // Resting wooden ruler on left edge
+  // Resting wooden ruler prop on left desk border
   g.save();
   g.translate(36, 245);
   g.rotate(-0.025);
@@ -69,7 +70,7 @@ export function buildDeskBuffer(): HTMLCanvasElement {
   }
   g.restore();
 
-  // Resting #2 yellow hexagonal pencil on right edge
+  // Resting #2 yellow hexagonal pencil on right desk border
   g.save();
   g.translate(824, 248);
   g.rotate(0.03);
@@ -113,7 +114,14 @@ export function buildDeskBuffer(): HTMLCanvasElement {
   g.stroke();
   g.restore();
 
-  const vig = g.createRadialGradient(LOGICAL_W / 2, LOGICAL_H / 2, 220, LOGICAL_W / 2, LOGICAL_H / 2, 540);
+  const vig = g.createRadialGradient(
+    LOGICAL_W / 2,
+    LOGICAL_H / 2,
+    220,
+    LOGICAL_W / 2,
+    LOGICAL_H / 2,
+    540,
+  );
   vig.addColorStop(0, 'rgba(0,0,0,0)');
   vig.addColorStop(1, 'rgba(28, 13, 4, 0.28)');
   g.fillStyle = vig;
@@ -122,10 +130,8 @@ export function buildDeskBuffer(): HTMLCanvasElement {
   return off;
 }
 
-/**
- * Draws the closed hardcover Textbook Front Cover on the desk during the Start screen,
- * stamping the current #1 Endless player's username directly onto the cover as "Today's Class Monitor".
- */
+export const buildDeskBuffer = buildDeskCacheCanvas;
+
 export function drawClosedTextbookCover(
   ctx: CanvasRenderingContext2D,
   textbook: TextbookData,
@@ -138,12 +144,10 @@ export function drawClosedTextbookCover(
 
   ctx.save();
 
-  // Drop shadow on oak desk
   ctx.fillStyle = 'rgba(24, 12, 4, 0.48)';
   roundRectPath(ctx, coverX + 8, coverY + 12, coverW, coverH, 10);
   ctx.fill();
 
-  // Page thickness peeking along right & bottom edges
   ctx.fillStyle = '#ede2cc';
   ctx.strokeStyle = '#baa786';
   ctx.lineWidth = 1;
@@ -151,7 +155,6 @@ export function drawClosedTextbookCover(
   ctx.fill();
   ctx.stroke();
 
-  // Cloth hardcover board
   ctx.fillStyle = textbook.subject.coverTint;
   ctx.strokeStyle = '#202b24';
   ctx.lineWidth = 2;
@@ -159,7 +162,6 @@ export function drawClosedTextbookCover(
   ctx.fill();
   ctx.stroke();
 
-  // Left stitched cloth spine band
   ctx.fillStyle = textbook.subject.coverSpine;
   roundRectPath(ctx, coverX, coverY, 34, coverH, 6);
   ctx.fill();
@@ -170,39 +172,43 @@ export function drawClosedTextbookCover(
   ctx.lineTo(coverX + 34, coverY + coverH - 4);
   ctx.stroke();
 
-  // Embossed gold border frame on front cover
   ctx.strokeStyle = 'rgba(235, 198, 118, 0.72)';
   ctx.lineWidth = 1.6;
   roundRectPath(ctx, coverX + 46, coverY + 18, coverW - 64, coverH - 36, 6);
   ctx.stroke();
 
-  // Subject & Edition typography
   const centerX = coverX + 34 + (coverW - 34) / 2;
   ctx.fillStyle = '#f3dfae';
   ctx.font = '700 11px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`EDITION #${textbook.dateInfo.editionNumber} • ${textbook.dateInfo.shortDate.toUpperCase()}`, centerX, coverY + 56);
+  ctx.fillText(
+    `EDITION #${textbook.dateInfo.editionNumber} • ${textbook.dateInfo.shortDate.toUpperCase()}`,
+    centerX,
+    coverY + 56,
+  );
 
   ctx.fillStyle = '#fcf6e8';
   ctx.font = '800 24px Georgia, serif';
   const words = textbook.subject.name.toUpperCase().split(' ');
   words.forEach((word, idx) => {
-    ctx.fillText(word, centerX, coverY + 100 + idx * 30);
+    ctx.fillText(word, centerX, coverY + 96 + idx * 30);
   });
 
-  // Vintage crest divider
+  ctx.fillStyle = '#e7cf8e';
+  ctx.font = '700 11px sans-serif';
+  ctx.fillText(textbook.dailyTwist.shortBadge, centerX, coverY + 150);
+
   ctx.strokeStyle = 'rgba(235, 198, 118, 0.65)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(centerX - 64, coverY + 154);
-  ctx.lineTo(centerX + 64, coverY + 154);
+  ctx.moveTo(centerX - 64, coverY + 168);
+  ctx.lineTo(centerX + 64, coverY + 168);
   ctx.stroke();
 
-  // White paper book-plate label pasted onto the front cover
   const plateW = 228;
   const plateH = 122;
   const plateX = centerX - plateW / 2;
-  const plateY = coverY + 186;
+  const plateY = coverY + 190;
 
   ctx.fillStyle = '#fbf7ee';
   ctx.strokeStyle = '#c8b38d';
@@ -215,7 +221,6 @@ export function drawClosedTextbookCover(
   ctx.lineWidth = 1;
   ctx.strokeRect(plateX + 6, plateY + 6, plateW - 12, plateH - 12);
 
-  // Red-ink rubber stamp directly on the textbook front cover!
   ctx.save();
   ctx.translate(centerX, plateY + 34);
   ctx.rotate(-0.04);
@@ -256,11 +261,10 @@ export function drawClosedTextbookCover(
     ctx.fillText('Score #1 in Endless to stamp your name!', centerX, plateY + 98);
   }
 
-  // Bottom book imprint
   ctx.fillStyle = 'rgba(243, 223, 174, 0.78)';
   ctx.font = '600 10px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SUBREDDIT EDITION • PROPERTY OF CLASS', centerX, coverY + coverH - 34);
+  ctx.fillText('SUBREDDIT EDITION • PROPERTY OF CLASS', centerX, coverY + coverH - 32);
 
   ctx.restore();
 }

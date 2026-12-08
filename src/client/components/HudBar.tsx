@@ -1,3 +1,4 @@
+import { AI_DIFFICULTIES } from '../../shared/constants';
 import type { HudSnapshot } from '../engine/GameController';
 import { AvatarBadge } from './AvatarBadge';
 
@@ -11,6 +12,7 @@ interface HudBarProps {
 export function HudBar({ hud, onToggleSound, onOpenLeaderboard, onReturnHome }: HudBarProps) {
   const hidden = hud.screen !== 'playing';
   const isEndless = hud.mode === 'endless';
+  const aiCfg = AI_DIFFICULTIES[hud.aiDifficulty];
 
   return (
     <header className={`hud-bar ${hidden ? 'is-hidden' : ''}`} aria-label="Game status">
@@ -52,11 +54,13 @@ export function HudBar({ hud, onToggleSound, onOpenLeaderboard, onReturnHome }: 
             <span className="player-turn-tag">
               {isEndless
                 ? '#1 Monitor'
-                : hud.activePlayer === 1
-                  ? hud.mode === 'duel'
-                    ? 'Ghost Flick'
-                    : 'Shooting'
-                  : ''}
+                : hud.mode === 'duel'
+                  ? hud.activePlayer === 1
+                    ? 'Aiming...'
+                    : aiCfg.badge
+                  : hud.activePlayer === 1
+                    ? 'Shooting'
+                    : ''}
             </span>
           </div>
           <span className="cutter-dot" style={{ background: hud.p2Color.main }} />

@@ -2,14 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SHARPENER_COLORS } from '../shared/constants';
 import { getUTCDateInfo } from '../shared/prng';
 import { getMarginStampText } from '../shared/stamps';
-import { generateDailyTextbook } from '../shared/textbook';
+import { getDailyTwist, generateDailyTextbook } from '../shared/textbook';
 import type {
+  AiDifficulty,
   ClassMonitorInfo,
-  DuelGhostRun,
   EndlessLeaderboardEntry,
   FlairAwardResult,
   GameMode,
   MarginStampId,
+  OfficialDailyGradeRecord,
   PlayerProfile,
   SubmitCommentResponse,
 } from '../shared/types';
@@ -40,6 +41,8 @@ const DEFAULT_PROFILE: PlayerProfile = {
   bestEndlessPage: 0,
   matchesPlayed: 0,
   duelWins: 0,
+  defeatedMidAi: false,
+  defeatedHardAi: false,
   unlockedFlairs: [],
   activeFlairId: null,
 };
@@ -51,10 +54,13 @@ export function App() {
 
   const [screen, setScreen] = useState<'start' | 'playing' | 'end'>('start');
   const [selectedColorIdx, setSelectedColorIdx] = useState(0);
+  const [selectedDifficulty, setSelectedDifficulty] = useState<AiDifficulty>('mid');
   const [isRedditConnected, setIsRedditConnected] = useState(false);
+  const [subredditName, setSubredditName] = useState<string | null>(null);
   const [profile, setProfile] = useState<PlayerProfile>(DEFAULT_PROFILE);
+  const [officialGrade, setOfficialGrade] = useState<OfficialDailyGradeRecord | null>(null);
+  const [officialGradeLockedNow, setOfficialGradeLockedNow] = useState(false);
   const [classMonitor, setClassMonitor] = useState<ClassMonitorInfo | null>(null);
-  const [ghostOpponent, setGhostOpponent] = useState<DuelGhostRun | null>(null);
   const [leaderboard, setLeaderboard] = useState<EndlessLeaderboardEntry[]>([]);
   const [activePlayersToday, setActivePlayersToday] = useState(1);
 
@@ -73,11 +79,12 @@ export function App() {
   const [hud, setHud] = useState<HudSnapshot>({
     screen: 'start',
     mode: 'duel',
+    aiDifficulty: 'mid',
     p1Name: 'You',
     p1Snoovatar: null,
     p1Color: SHARPENER_COLORS[0],
     p1Score: 0,
-    p2Name: 'Class Monitor',
+    p2Name: 'Class Topper',
     p2Snoovatar: null,
     p2Color: SHARPENER_COLORS[1],
     p2Score: 0,
@@ -85,6 +92,7 @@ export function App() {
     pageNumber: 1,
     totalPages: 10,
     tierLabel: 'Chapter Intro',
+    twistBadge: getDailyTwist(INITIAL_DATE.isoDate).shortBadge,
     consecutiveMisses: 0,
     bullseyeStreak: 0,
     muted: false,
@@ -104,6 +112,7 @@ export function App() {
       setMatchId((n) => n + 1);
       setScreen('end');
       setFlairAward(null);
+      setOfficialGradeLockedNow(false);
 
       const isoDate = controllerRef.current?.textbook.dateInfo.isoDate ?? INITIAL_DATE.isoDate;
 
@@ -112,12 +121,15 @@ export function App() {
           isoDate,
           score: summary.p1Score,
           opponentScore: summary.p2Score,
+          difficulty: summary.aiDifficulty,
           colorIdx: selectedColorIdx,
           shots: summary.recordedShots,
           marks: summary.recordedMarks,
         });
         setProfile(res.profile);
         setFlairAward(res.flairAward);
+        if (res.officialGrade) setOfficialGrade(res.officialGrade);
+        setOfficialGradeLockedNow(Boolean(res.officialGradeLockedNow));
         if (res.classMonitor) setClassMonitor(res.classMonitor);
         if (res.endlessLeaderboard.length > 0) setLeaderboard(res.endlessLeaderboard);
       } else if (summary.mode === 'endless') {
@@ -169,9 +181,10 @@ export function App() {
 
     void gameApi.init().then((data) => {
       setIsRedditConnected(data.isRedditConnected);
+      setSubredditName(data.subredditName);
       setProfile(data.currentUser);
+      setOfficialGrade(data.officialGrade);
       setClassMonitor(data.classMonitor);
-      setGhostOpponent(data.ghostOpponent);
       setLeaderboard(data.endlessLeaderboard);
       setActivePlayersToday(data.activePlayersToday);
 
@@ -197,13 +210,20 @@ export function App() {
     controllerRef.current?.setP1ColorIndex(idx);
   };
 
+  const handleSelectDifficulty = (diff: AiDifficulty) => {
+    setSelectedDifficulty(diff);
+    controllerRef.current?.sound.unlock();
+    controllerRef.current?.setAiDifficulty(diff);
+  };
+
   const handleStartMode = (mode: GameMode) => {
     setMatchSummary(null);
     setFlairAward(null);
+    setOfficialGradeLockedNow(false);
     setMissPrompt(null);
     setStampedPages({});
     setScreen('playing');
-    controllerRef.current?.startMatch(mode);
+    controllerRef.current?.startMatch(mode, selectedDifficulty);
   };
 
   const handleReturnHome = () => {
@@ -279,7 +299,7 @@ export function App() {
   const textbook = controllerRef.current?.textbook ?? INITIAL_TEXTBOOK;
 
   return (
-    <div className="app-shell">
+    <div className="game-shell">
       <HudBar
         hud={hud}
         onToggleSound={() => controllerRef.current?.toggleMute()}
@@ -287,7 +307,7 @@ export function App() {
         onReturnHome={handleReturnHome}
       />
 
-      <main className="stage-wrap" ref={stageWrapRef}>
+      <main className="desk-stage stage-wrap" ref={stageWrapRef}>
         <div className={`turn-banner ${bannerText ? 'show' : ''}`} aria-live="polite">
           {bannerText ?? ''}
         </div>
@@ -310,10 +330,12 @@ export function App() {
         textbook={textbook}
         currentUser={profile}
         classMonitor={classMonitor}
-        ghostOpponent={ghostOpponent}
+        officialGrade={officialGrade}
         activePlayersToday={activePlayersToday}
         selectedColorIdx={selectedColorIdx}
+        selectedDifficulty={selectedDifficulty}
         onSelectColor={handleSelectColor}
+        onSelectDifficulty={handleSelectDifficulty}
         onStartMode={handleStartMode}
         onOpenLeaderboard={() => void handleOpenLeaderboard()}
       />
@@ -325,6 +347,9 @@ export function App() {
           textbook={textbook}
           profile={profile}
           flairAward={flairAward}
+          officialGrade={officialGrade}
+          officialGradeLockedNow={officialGradeLockedNow}
+          subredditName={subredditName}
           isRedditConnected={isRedditConnected}
           endlessStampedText={
             matchSummary?.endlessFailedPageIndex !== null &&

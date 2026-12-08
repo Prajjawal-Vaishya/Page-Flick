@@ -1,30 +1,39 @@
 import type { FlairDefinition, FlairId } from './types';
 
 export const FLAIR_DEFINITIONS: Record<FlairId, FlairDefinition> = {
-  backbencher: {
-    id: 'backbencher',
-    text: '✏️ Backbencher',
-    label: 'Backbencher',
-    description: 'Complete your first Page Flick match',
+  front_bencher: {
+    id: 'front_bencher',
+    text: '📖 Front Bencher',
+    label: 'Front Bencher',
+    description: 'Complete 1 match',
     priority: 1,
     backgroundColor: '#ede2cb',
     textColor: 'dark',
   },
   streak_3: {
     id: 'streak_3',
-    text: '🔥 3-Day Streak',
-    label: '3-Day Streak',
-    description: 'Play Page Flick 3 days in a row',
+    text: '🔥 3-Day Attendance',
+    label: '3-Day Attendance',
+    description: 'Maintain a 3-day UTC play streak',
     priority: 2,
     backgroundColor: '#f6c88f',
     textColor: 'dark',
   },
-  school_topper: {
-    id: 'school_topper',
-    text: '🏆 School Topper',
-    label: 'School Topper',
-    description: 'Clear Page 10+ in Endless Exam',
+  class_topper: {
+    id: 'class_topper',
+    text: '📐 Class Topper',
+    label: 'Class Topper',
+    description: 'Reach Page 5+ in Endless Exam or defeat Mid AI',
     priority: 3,
+    backgroundColor: '#cce2cb',
+    textColor: 'dark',
+  },
+  backbencher: {
+    id: 'backbencher',
+    text: '👑 Backbencher',
+    label: 'Backbencher',
+    description: 'Reach Page 10+ in Endless Exam or defeat Hard AI',
+    priority: 4,
     backgroundColor: '#f4d35e',
     textColor: 'dark',
   },
@@ -37,14 +46,17 @@ export const ORDERED_FLAIRS: FlairDefinition[] = Object.values(FLAIR_DEFINITIONS
 export interface FlairEligibilityStats {
   matchesPlayed: number;
   currentStreak: number;
-  bestEndlessPagesCleared: number;
+  bestEndlessPage: number;
+  defeatedMidAi?: boolean;
+  defeatedHardAi?: boolean;
 }
 
 export function getEligibleFlairIds(stats: FlairEligibilityStats): FlairId[] {
   const earned: FlairId[] = [];
-  if (stats.matchesPlayed >= 1) earned.push('backbencher');
+  if (stats.matchesPlayed >= 1) earned.push('front_bencher');
   if (stats.currentStreak >= 3) earned.push('streak_3');
-  if (stats.bestEndlessPagesCleared >= 10) earned.push('school_topper');
+  if (stats.bestEndlessPage >= 5 || Boolean(stats.defeatedMidAi)) earned.push('class_topper');
+  if (stats.bestEndlessPage >= 10 || Boolean(stats.defeatedHardAi)) earned.push('backbencher');
   return earned;
 }
 
@@ -59,6 +71,16 @@ export function getHighestPriorityFlair(ids: FlairId[]): FlairDefinition | null 
   return best;
 }
 
+export function normalizeFlairIds(rawIds: string[]): FlairId[] {
+  const result: FlairId[] = [];
+  for (const raw of rawIds) {
+    if (raw in FLAIR_DEFINITIONS) {
+      result.push(raw as FlairId);
+    }
+  }
+  return result;
+}
+
 export function computeFlairUpdate(
   existingUnlocked: FlairId[],
   stats: FlairEligibilityStats,
@@ -67,7 +89,7 @@ export function computeFlairUpdate(
   newlyUnlocked: FlairDefinition[];
   activeFlair: FlairDefinition | null;
 } {
-  const existingSet = new Set<FlairId>(existingUnlocked);
+  const existingSet = new Set<FlairId>(normalizeFlairIds(existingUnlocked));
   const eligible = getEligibleFlairIds(stats);
   const newlyUnlocked: FlairDefinition[] = [];
 

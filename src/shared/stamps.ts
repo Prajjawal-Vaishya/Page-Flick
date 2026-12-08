@@ -7,6 +7,7 @@ export interface MarginStampOption {
 
 export const MARGIN_STAMP_OPTIONS: readonly MarginStampOption[] = [
   { id: 'eraser', text: 'Watch the eraser!' },
+  { id: 'bank', text: 'Bank off the rubber!' },
   { id: 'spine', text: 'Rigged spine!' },
   { id: 'luck', text: 'Pure luck' },
   { id: 'fast', text: 'Too fast' },
@@ -14,6 +15,7 @@ export const MARGIN_STAMP_OPTIONS: readonly MarginStampOption[] = [
 
 const STAMP_MAP: Record<MarginStampId, string> = {
   eraser: 'Watch the eraser!',
+  bank: 'Bank off the rubber!',
   spine: 'Rigged spine!',
   luck: 'Pure luck',
   fast: 'Too fast',

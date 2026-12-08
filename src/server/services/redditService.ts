@@ -1,6 +1,7 @@
 import { context, reddit } from '@devvit/web/server';
 import { SUBJECTS } from '../../shared/constants';
 import { getUTCDateInfo } from '../../shared/prng';
+import { getDailyTwist } from '../../shared/textbook';
 import type { FlairDefinition } from '../../shared/types';
 
 export interface RedditUserIdentity {
@@ -85,7 +86,8 @@ export async function applySubredditFlair(
 export async function createDailyTextbookPost(subredditName: string) {
   const dateInfo = getUTCDateInfo();
   const subject = SUBJECTS[dateInfo.weekday % SUBJECTS.length];
-  const title = `📖 Page Flick #${dateInfo.editionNumber} — ${subject.name} (${dateInfo.shortDate})`;
+  const twist = getDailyTwist(dateInfo.isoDate);
+  const title = `📖 Page Flick #${dateInfo.editionNumber} — ${subject.name} • ${twist.title} (${dateInfo.shortDate})`;
 
   return reddit.submitCustomPost({
     subredditName,
@@ -95,9 +97,10 @@ export async function createDailyTextbookPost(subredditName: string) {
       isoDate: dateInfo.isoDate,
       editionNumber: dateInfo.editionNumber,
       subjectName: subject.name,
+      twistId: twist.id,
     },
     textFallback: {
-      text: `Open today's ${subject.name} (#${dateInfo.editionNumber}) in the Reddit app or desktop browser to flick your sharpener in Daily Benchmate Duel and Endless Exam!`,
+      text: `Open today's ${subject.name} (#${dateInfo.editionNumber} • ${twist.title}) in the Reddit app or desktop browser to challenge the Classroom AI Ladder and Endless Exam!`,
     },
   });
 }

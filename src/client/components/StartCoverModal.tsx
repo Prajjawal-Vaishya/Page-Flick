@@ -1,9 +1,14 @@
-import { SHARPENER_COLORS } from '../../shared/constants';
+import {
+  AI_DIFFICULTIES,
+  AI_DIFFICULTY_ORDER,
+  SHARPENER_COLORS,
+} from '../../shared/constants';
 import { FLAIR_DEFINITIONS } from '../../shared/flairs';
 import type {
+  AiDifficulty,
   ClassMonitorInfo,
-  DuelGhostRun,
   GameMode,
+  OfficialDailyGradeRecord,
   PlayerProfile,
   TextbookData,
 } from '../../shared/types';
@@ -14,10 +19,12 @@ interface StartCoverModalProps {
   textbook: TextbookData;
   currentUser: PlayerProfile;
   classMonitor: ClassMonitorInfo | null;
-  ghostOpponent: DuelGhostRun | null;
+  officialGrade: OfficialDailyGradeRecord | null;
   activePlayersToday: number;
   selectedColorIdx: number;
+  selectedDifficulty: AiDifficulty;
   onSelectColor: (idx: number) => void;
+  onSelectDifficulty: (diff: AiDifficulty) => void;
   onStartMode: (mode: GameMode) => void;
   onOpenLeaderboard: () => void;
 }
@@ -27,22 +34,24 @@ export function StartCoverModal({
   textbook,
   currentUser,
   classMonitor,
-  ghostOpponent,
+  officialGrade,
   activePlayersToday,
   selectedColorIdx,
+  selectedDifficulty,
   onSelectColor,
+  onSelectDifficulty,
   onStartMode,
   onOpenLeaderboard,
 }: StartCoverModalProps) {
   const activeFlair = currentUser.activeFlairId ? FLAIR_DEFINITIONS[currentUser.activeFlairId] : null;
-  const oppDisplay = ghostOpponent ? `u/${ghostOpponent.username}` : 'Class Monitor Bot';
+  const activeAi = AI_DIFFICULTIES[selectedDifficulty];
 
   return (
     <section className={`overlay start-overlay ${visible ? '' : 'hidden'}`} aria-label="Start Menu">
       <div className="notebook-card start-card">
         <div className="start-top-row">
           <div className="edition-pill">
-            {textbook.dateInfo.shortDate} • #{textbook.dateInfo.editionNumber} • {textbook.subject.name}
+            Page Flick #{textbook.dateInfo.editionNumber} • {textbook.dailyTwist.title}
           </div>
           <button
             type="button"
@@ -54,7 +63,22 @@ export function StartCoverModal({
           </button>
         </div>
 
-        {/* Mobile-friendly cover stamp mirror (desktop also sees it stamped directly on the closed book canvas!) */}
+        <p className="twist-oneliner">{textbook.dailyTwist.rule}</p>
+
+        {officialGrade && (
+          <div className="official-grade-card">
+            <span className="official-grade-stamp">Grade: {officialGrade.grade}</span>
+            <div className="official-grade-meta">
+              <strong>Today&apos;s Official Grade Locked</strong>
+              <span>
+                {officialGrade.score}–{officialGrade.opponentScore} vs{' '}
+                {AI_DIFFICULTIES[officialGrade.difficulty].personaName} • Practice replays open!
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile-friendly cover stamp mirror */}
         <div className="cover-monitor-banner">
           <span className="cover-monitor-tag">TODAY&apos;S CLASS MONITOR</span>
           {classMonitor ? (
@@ -65,35 +89,49 @@ export function StartCoverModal({
             </span>
           ) : (
             <span className="cover-monitor-holder">
-              <strong>Vacant</strong> — Clear Endless for #1!
+              <strong>Vacant</strong> — Claim #1 in Endless!
             </span>
           )}
         </div>
 
         <div className="player-greeting-row">
-          <AvatarBadge snoovatarUrl={currentUser.snoovatarUrl} username={currentUser.displayName} size={30} />
+          <AvatarBadge snoovatarUrl={currentUser.snoovatarUrl} username={currentUser.displayName} size={28} />
           <div className="player-greeting-meta">
             <strong>{currentUser.displayName}</strong>
             <span>
-              {activeFlair ? activeFlair.text : 'No subreddit flair yet'} • {activePlayersToday} in class today
+              {activeFlair ? activeFlair.text : 'New to class'} • {activePlayersToday} in class today
             </span>
           </div>
         </div>
 
-        <h1 className="title-heading">Page Flick</h1>
-        <p className="title-sub">
-          Flick your sharpener onto the textbook diagrams. Inner core = +2, outer edge = +1.
-        </p>
+        <div className="section-label">
+          <span>Classroom AI Opponent</span>
+          <span className="opp-hint">Hit Rate {activeAi.targetHitRate}</span>
+        </div>
+
+        <div className="ai-ladder-row" role="radiogroup" aria-label="Select AI Difficulty">
+          {AI_DIFFICULTY_ORDER.map((diffId) => {
+            const cfg = AI_DIFFICULTIES[diffId];
+            const selected = diffId === selectedDifficulty;
+            return (
+              <button
+                key={diffId}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`ai-tier-btn ${selected ? 'selected' : ''}`}
+                onClick={() => onSelectDifficulty(diffId)}
+              >
+                <span className="ai-tier-badge">{cfg.badge}</span>
+                <span className="ai-tier-name">{cfg.personaName}</span>
+              </button>
+            );
+          })}
+        </div>
 
         <div className="section-label">
-          <span>Sharpener Color</span>
-          <span className="opp-hint">
-            Duel vs{' '}
-            {ghostOpponent && (
-              <AvatarBadge snoovatarUrl={ghostOpponent.snoovatarUrl} username={oppDisplay} size={15} />
-            )}{' '}
-            {oppDisplay}
-          </span>
+          <span>Sharpener</span>
+          <span className="opp-hint">{textbook.subject.name}</span>
         </div>
 
         <div className="color-picker-row">
@@ -119,8 +157,10 @@ export function StartCoverModal({
             type="button"
             onClick={() => onStartMode('duel')}
           >
-            <span>Daily Benchmate Duel</span>
-            <span className="btn-subtext">• 10 Pages Async 2P</span>
+            <span>Start Daily Duel</span>
+            <span className="btn-subtext">
+              • vs {activeAi.personaName} ({activeAi.badge})
+            </span>
           </button>
 
           <div className="btn-row">

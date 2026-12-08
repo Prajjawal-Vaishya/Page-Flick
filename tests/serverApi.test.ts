@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     permalink: '/r/pageflick/comments/t3_post1/test/t1_mockcomment/',
   })),
   setUserFlairMock: vi.fn(async () => {}),
+  expireMock: vi.fn(async () => {}),
 }));
 
 vi.mock('@devvit/web/server', () => ({
@@ -40,7 +41,7 @@ vi.mock('@devvit/web/server', () => ({
       mocks.kvStore.set(key, val);
       return 'OK';
     }),
-    expire: vi.fn(async () => {}),
+    expire: mocks.expireMock,
     hGetAll: vi.fn(async (key: string) => {
       const m = mocks.hashStore.get(key);
       return m ? Object.fromEntries(m.entries()) : {};
@@ -84,18 +85,19 @@ import { apiRoutes } from '../src/server/routes/api';
 const app = new Hono();
 app.route('/api', apiRoutes);
 
-describe('Reddit Connect Server API', () => {
+describe('Reddit Connect Server API v0.2.0', () => {
   beforeEach(() => {
     mocks.kvStore.clear();
     mocks.hashStore.clear();
     mocks.zsetStore.clear();
     mocks.submitCommentMock.mockClear();
     mocks.setUserFlairMock.mockClear();
+    mocks.expireMock.mockClear();
     mocks.activeUsername = 'AliceScholar';
     mocks.activeSnoovatar = 'https://i.redd.it/snoovatar/alice.png';
   });
 
-  it('loads real Redditor identity & Snoovatar on /api/init', async () => {
+  it('loads real Redditor identity, Daily Twist, and null officialGrade on /api/init', async () => {
     const res = await app.request('/api/init');
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -103,45 +105,78 @@ describe('Reddit Connect Server API', () => {
     expect(body.currentUser.username).toBe('AliceScholar');
     expect(body.currentUser.displayName).toBe('u/AliceScholar');
     expect(body.currentUser.snoovatarUrl).toBe('https://i.redd.it/snoovatar/alice.png');
+    expect(body.dailyTwist?.id).toBeTruthy();
+    expect(body.officialGrade).toBeNull();
     expect(body.classMonitor).toBeNull();
   });
 
-  it('awards ✏️ Backbencher on first Duel, saves real ghost, and matches next Redditor against them', async () => {
+  it('locks Official Daily Grade on first attempt (7-day TTL) with zero lockout on replay and awards flipped flairs', async () => {
     const init1 = await (await app.request('/api/init')).json();
     const isoDate = init1.dateInfo.isoDate;
 
-    const duelRes = await app.request('/api/duel/submit', {
+    // First Daily Duel attempt: beats Mid AI (Class Topper) 14-10 -> locks Official Grade & unlocks Front Bencher + Class Topper
+    const duelRes1 = await app.request('/api/duel/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         isoDate,
         score: 14,
         opponentScore: 10,
+        difficulty: 'mid',
         colorIdx: 2,
         shots: [{ pageIndex: 0, startX: 430, vx: 0.4, vy: -12, powerNorm: 0.65, spin: 0.01, x: 430, y: 200, resultType: 'direct' }],
         marks: [{ pageIndex: 0, x: 430, y: 200, hit: true }],
       }),
     });
-    expect(duelRes.status).toBe(200);
-    const duelBody = await duelRes.json();
-    expect(duelBody.flairAward.newlyUnlocked.map((f: { text: string }) => f.text)).toContain('✏️ Backbencher');
+    expect(duelRes1.status).toBe(200);
+    const body1 = await duelRes1.json();
+    expect(body1.officialGradeLockedNow).toBe(true);
+    expect(body1.officialGrade.grade).toBe('A');
+    expect(body1.profile.defeatedMidAi).toBe(true);
+    expect(body1.flairAward.newlyUnlocked.map((f: { text: string }) => f.text)).toEqual([
+      '📖 Front Bencher',
+      '📐 Class Topper',
+    ]);
+    expect(mocks.kvStore.has(`pf:grade:${isoDate}:alicescholar`)).toBe(true);
+    expect(mocks.expireMock).toHaveBeenCalledWith(`pf:grade:${isoDate}:alicescholar`, 7 * 86400);
+    expect(mocks.hashStore.get('pf:user:alicescholar:stats')?.get('defeatedMidAi')).toBe('true');
+
+    // Second Daily Duel attempt (Zero Lockout): beats Hard AI (Backbencher) 17-15
+    // Official Daily Grade must stay locked to first attempt, while defeatedHardAi & 👑 Backbencher unlock!
+    const duelRes2 = await app.request('/api/duel/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        isoDate,
+        score: 17,
+        opponentScore: 15,
+        difficulty: 'hard',
+        colorIdx: 2,
+        shots: [],
+        marks: [],
+      }),
+    });
+    expect(duelRes2.status).toBe(200);
+    const body2 = await duelRes2.json();
+    expect(body2.officialGradeLockedNow).toBe(false);
+    expect(body2.officialGrade.score).toBe(14);
+    expect(body2.officialGrade.grade).toBe('A');
+    expect(body2.profile.defeatedHardAi).toBe(true);
+    expect(body2.flairAward.activeFlair.text).toBe('👑 Backbencher');
     expect(mocks.setUserFlairMock).toHaveBeenCalledWith(
       expect.objectContaining({
         subredditName: 'pageflick_dev',
         username: 'AliceScholar',
-        text: '✏️ Backbencher',
+        text: '👑 Backbencher',
       }),
     );
 
-    // Second Redditor arrives and sees AliceScholar as real ghost opponent
-    mocks.activeUsername = 'BobChallenger';
-    mocks.activeSnoovatar = 'https://i.redd.it/snoovatar/bob.png';
-    const init2 = await (await app.request('/api/init')).json();
-    expect(init2.ghostOpponent?.username).toBe('AliceScholar');
-    expect(init2.ghostOpponent?.snoovatarUrl).toBe('https://i.redd.it/snoovatar/alice.png');
+    const initAfter = await (await app.request('/api/init')).json();
+    expect(initAfter.officialGrade.grade).toBe('A');
+    expect(initAfter.officialGrade.score).toBe(14);
   });
 
-  it('stamps #1 Endless player as Class Monitor and awards 🏆 School Topper at Page 10+', async () => {
+  it('stamps #1 Endless player as Class Monitor and awards 👑 Backbencher at Page 10+', async () => {
     const init = await (await app.request('/api/init')).json();
     const res = await app.request('/api/endless/submit', {
       method: 'POST',
@@ -159,16 +194,16 @@ describe('Reddit Connect Server API', () => {
     const body = await res.json();
     expect(body.classMonitor.username).toBe('AliceScholar');
     expect(body.classMonitor.score).toBe(21);
-    expect(body.flairAward.activeFlair.text).toBe('🏆 School Topper');
+    expect(body.flairAward.activeFlair.text).toBe('👑 Backbencher');
     expect(mocks.setUserFlairMock).toHaveBeenCalledWith(
       expect.objectContaining({
         username: 'AliceScholar',
-        text: '🏆 School Topper',
+        text: '👑 Backbencher',
       }),
     );
   });
 
-  it('saves allowed Class Margin Stamps to Redis and rejects unapproved text', async () => {
+  it('saves allowed Class Margin Stamps (including Bank off the rubber!) to Redis and rejects unapproved text', async () => {
     const init = await (await app.request('/api/init')).json();
     const badRes = await app.request('/api/margin-stamp', {
       method: 'POST',
@@ -180,15 +215,15 @@ describe('Reddit Connect Server API', () => {
     const goodRes = await app.request('/api/margin-stamp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isoDate: init.dateInfo.isoDate, pageIndex: 6, stampId: 'eraser' }),
+      body: JSON.stringify({ isoDate: init.dateInfo.isoDate, pageIndex: 6, stampId: 'bank' }),
     });
     expect(goodRes.status).toBe(200);
     const stampBody = await goodRes.json();
-    expect(stampBody.stamp.text).toBe('Watch the eraser!');
+    expect(stampBody.stamp.text).toBe('Bank off the rubber!');
     expect(stampBody.stamp.username).toBe('AliceScholar');
 
     const nextInit = await (await app.request('/api/init')).json();
-    expect(nextInit.marginStampsByPage[6][0].text).toBe('Watch the eraser!');
+    expect(nextInit.marginStampsByPage[6][0].text).toBe('Bank off the rubber!');
     expect(nextInit.marginStampsByPage[6][0].username).toBe('AliceScholar');
   });
 
@@ -197,7 +232,7 @@ describe('Reddit Connect Server API', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text: "📖 Page Flick #1 — Science Textbook\n💬 Beat my 14 pts on Page 7's Microscope!",
+        text: '📖 Page Flick #15 — Science Textbook • Water Stain Period\nBeat the Backbencher (👑 HARD) 16–14 on Water Stain Period — Grade: A+',
       }),
     });
     expect(res.status).toBe(200);
@@ -206,7 +241,7 @@ describe('Reddit Connect Server API', () => {
     expect(body.commentId).toBe('t1_mockcomment');
     expect(mocks.submitCommentMock).toHaveBeenCalledWith({
       id: 't3_post1',
-      text: "📖 Page Flick #1 — Science Textbook\n💬 Beat my 14 pts on Page 7's Microscope!",
+      text: '📖 Page Flick #15 — Science Textbook • Water Stain Period\nBeat the Backbencher (👑 HARD) 16–14 on Water Stain Period — Grade: A+',
       runAs: 'USER',
     });
   });

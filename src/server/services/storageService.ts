@@ -1,23 +1,36 @@
 import { redis } from '@devvit/web/server';
-import { computeFlairUpdate } from '../../shared/flairs';
+import { computeFlairUpdate, normalizeFlairIds } from '../../shared/flairs';
+import { computeOfficialGrade } from '../../shared/scorecard';
+import { getDailyTwist } from '../../shared/textbook';
 import type {
+  AiDifficulty,
   ClassMonitorInfo,
   DuelGhostRun,
   EndlessLeaderboardEntry,
   FlairAwardResult,
   FlairId,
   MarginStamp,
+  OfficialDailyGradeRecord,
   PencilMark,
   PlayerProfile,
 } from '../../shared/types';
 
 const TTL_DAILY_SECONDS = 14 * 86400;
+const TTL_GRADE_SECONDS = 7 * 86400;
 const MAX_GHOSTS_PER_DAY = 30;
 const MAX_MARKS_PER_PAGE = 40;
 const MAX_STAMPS_PER_PAGE = 12;
 
 function userKey(username: string): string {
   return `pf:user:${username.toLowerCase()}`;
+}
+
+function userStatsKey(username: string): string {
+  return `pf:user:${username.toLowerCase()}:stats`;
+}
+
+function gradeKey(isoDate: string, username: string): string {
+  return `pf:grade:${isoDate}:${username.toLowerCase()}`;
 }
 
 function ghostsKey(isoDate: string): string {
@@ -53,6 +66,10 @@ function parseJsonSafe<T>(raw: string | undefined | null, fallback: T): T {
   }
 }
 
+function parseBoolFlag(val: string | undefined): boolean {
+  return val === 'true' || val === '1';
+}
+
 function computeNextStreak(prevDay: string | null, prevStreak: number, isoDate: string): number {
   if (prevDay === isoDate) return Math.max(1, prevStreak);
   const todayMs = Date.parse(`${isoDate}T00:00:00Z`);
@@ -73,9 +90,20 @@ export function buildGuestProfile(): PlayerProfile {
     bestEndlessPage: 0,
     matchesPlayed: 0,
     duelWins: 0,
+    defeatedMidAi: false,
+    defeatedHardAi: false,
     unlockedFlairs: [],
     activeFlairId: null,
   };
+}
+
+export async function getOfficialDailyGrade(
+  isoDate: string,
+  username: string | null,
+): Promise<OfficialDailyGradeRecord | null> {
+  if (!username) return null;
+  const raw = await redis.get(gradeKey(isoDate, username));
+  return parseJsonSafe<OfficialDailyGradeRecord | null>(raw, null);
 }
 
 export async function getOrCreateUserProfile(
@@ -83,8 +111,9 @@ export async function getOrCreateUserProfile(
   snoovatarUrl: string | null,
 ): Promise<PlayerProfile> {
   const key = userKey(username);
-  const raw = await redis.hGetAll(key);
-  const unlockedFlairs = parseJsonSafe<FlairId[]>(raw.unlockedFlairs, []);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(key), redis.hGetAll(sKey)]);
+  const unlockedFlairs = normalizeFlairIds(parseJsonSafe<string[]>(raw.unlockedFlairs, []));
 
   if (snoovatarUrl !== null && raw.snoovatarUrl !== snoovatarUrl) {
     await redis.hSet(key, {
@@ -98,6 +127,10 @@ export async function getOrCreateUserProfile(
     });
   }
 
+  const defeatedMidAi = parseBoolFlag(statsRaw.defeatedMidAi ?? raw.defeatedMidAi);
+  const defeatedHardAi = parseBoolFlag(statsRaw.defeatedHardAi ?? raw.defeatedHardAi);
+  const activeFlairId = normalizeFlairIds(raw.activeFlairId ? [raw.activeFlairId] : [])[0] ?? null;
+
   return {
     username,
     displayName: `u/${username}`,
@@ -109,8 +142,10 @@ export async function getOrCreateUserProfile(
     bestEndlessPage: Number(raw.bestEndlessPage || 0),
     matchesPlayed: Number(raw.matchesPlayed || 0),
     duelWins: Number(raw.duelWins || 0),
+    defeatedMidAi,
+    defeatedHardAi,
     unlockedFlairs,
-    activeFlairId: (raw.activeFlairId as FlairId) || null,
+    activeFlairId,
   };
 }
 
@@ -140,9 +175,7 @@ export async function getDailyGhostForUser(
     : list;
 
   const pool = others.length > 0 ? others : list;
-  // Pick a recent real Redditor ghost deterministically per session slice
-  const idx = Math.floor(Math.random() * pool.length);
-  return pool[idx] ?? null;
+  return pool[0] ?? null;
 }
 
 async function updateUserProfileAndFlairs(params: {
@@ -153,6 +186,8 @@ async function updateUserProfileAndFlairs(params: {
   duelScoreCandidate?: number;
   endlessScoreCandidate?: number;
   endlessPagesCandidate?: number;
+  defeatedMidAiNow?: boolean;
+  defeatedHardAiNow?: boolean;
 }): Promise<{ profile: PlayerProfile; flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'> }> {
   const {
     isoDate,
@@ -162,10 +197,14 @@ async function updateUserProfileAndFlairs(params: {
     duelScoreCandidate = 0,
     endlessScoreCandidate = 0,
     endlessPagesCandidate = 0,
+    defeatedMidAiNow = false,
+    defeatedHardAiNow = false,
   } = params;
 
   const uKey = userKey(username);
-  const raw = await redis.hGetAll(uKey);
+  const sKey = userStatsKey(username);
+  const [raw, statsRaw] = await Promise.all([redis.hGetAll(uKey), redis.hGetAll(sKey)]);
+
   const prevStreak = Number(raw.currentStreak || 0);
   const nextStreak = computeNextStreak(raw.lastPlayedDay || null, prevStreak, isoDate);
   const matchesPlayed = Number(raw.matchesPlayed || 0) + 1;
@@ -173,29 +212,47 @@ async function updateUserProfileAndFlairs(params: {
   const bestDuelScore = Math.max(Number(raw.bestDuelScore || 0), duelScoreCandidate);
   const bestEndlessScore = Math.max(Number(raw.bestEndlessScore || 0), endlessScoreCandidate);
   const bestEndlessPage = Math.max(Number(raw.bestEndlessPage || 0), endlessPagesCandidate);
-  const prevFlairs = parseJsonSafe<FlairId[]>(raw.unlockedFlairs, []);
+  const defeatedMidAi = parseBoolFlag(statsRaw.defeatedMidAi ?? raw.defeatedMidAi) || defeatedMidAiNow;
+  const defeatedHardAi = parseBoolFlag(statsRaw.defeatedHardAi ?? raw.defeatedHardAi) || defeatedHardAiNow;
+  const prevFlairs = normalizeFlairIds(parseJsonSafe<string[]>(raw.unlockedFlairs, []));
 
   const flairResult = computeFlairUpdate(prevFlairs, {
     matchesPlayed,
     currentStreak: nextStreak,
-    bestEndlessPagesCleared: bestEndlessPage,
+    bestEndlessPage,
+    defeatedMidAi,
+    defeatedHardAi,
   });
 
   const resolvedSnoovatar = snoovatarUrl ?? (raw.snoovatarUrl || null);
 
-  await redis.hSet(uKey, {
-    username,
-    snoovatarUrl: resolvedSnoovatar ?? '',
-    currentStreak: String(nextStreak),
-    lastPlayedDay: isoDate,
-    matchesPlayed: String(matchesPlayed),
-    duelWins: String(duelWins),
-    bestDuelScore: String(bestDuelScore),
-    bestEndlessScore: String(bestEndlessScore),
-    bestEndlessPage: String(bestEndlessPage),
-    unlockedFlairs: JSON.stringify(flairResult.unlockedFlairs),
-    activeFlairId: flairResult.activeFlair?.id ?? '',
-  });
+  await Promise.all([
+    redis.hSet(uKey, {
+      username,
+      snoovatarUrl: resolvedSnoovatar ?? '',
+      currentStreak: String(nextStreak),
+      lastPlayedDay: isoDate,
+      matchesPlayed: String(matchesPlayed),
+      duelWins: String(duelWins),
+      bestDuelScore: String(bestDuelScore),
+      bestEndlessScore: String(bestEndlessScore),
+      bestEndlessPage: String(bestEndlessPage),
+      defeatedMidAi: defeatedMidAi ? 'true' : 'false',
+      defeatedHardAi: defeatedHardAi ? 'true' : 'false',
+      unlockedFlairs: JSON.stringify(flairResult.unlockedFlairs),
+      activeFlairId: flairResult.activeFlair?.id ?? '',
+    }),
+    redis.hSet(sKey, {
+      defeatedMidAi: defeatedMidAi ? 'true' : 'false',
+      defeatedHardAi: defeatedHardAi ? 'true' : 'false',
+      matchesPlayed: String(matchesPlayed),
+      duelWins: String(duelWins),
+      bestDuelScore: String(bestDuelScore),
+      bestEndlessScore: String(bestEndlessScore),
+      bestEndlessPage: String(bestEndlessPage),
+      currentStreak: String(nextStreak),
+    }),
+  ]);
 
   await markActivePlayerToday(isoDate, username);
 
@@ -211,6 +268,8 @@ async function updateUserProfileAndFlairs(params: {
       bestEndlessPage,
       matchesPlayed,
       duelWins,
+      defeatedMidAi,
+      defeatedHardAi,
       unlockedFlairs: flairResult.unlockedFlairs,
       activeFlairId: flairResult.activeFlair?.id ?? null,
     },
@@ -227,11 +286,27 @@ export async function saveDuelRunAndUpdateProfile(params: {
   snoovatarUrl: string | null;
   score: number;
   opponentScore: number;
+  difficulty: AiDifficulty;
   colorIdx: number;
   shots: DuelGhostRun['shots'];
   marks: Array<{ pageIndex: number; x: number; y: number; hit: boolean }>;
-}): Promise<{ profile: PlayerProfile; flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'> }> {
-  const { isoDate, username, snoovatarUrl, score, opponentScore, colorIdx, shots, marks } = params;
+}): Promise<{
+  profile: PlayerProfile;
+  flairUpdate: Omit<FlairAwardResult, 'appliedToSubreddit'>;
+  officialGrade: OfficialDailyGradeRecord;
+  officialGradeLockedNow: boolean;
+}> {
+  const {
+    isoDate,
+    username,
+    snoovatarUrl,
+    score,
+    opponentScore,
+    difficulty,
+    colorIdx,
+    shots,
+    marks,
+  } = params;
 
   const gKey = ghostsKey(isoDate);
   const existingGhosts = parseJsonSafe<DuelGhostRun[]>(await redis.get(gKey), []);
@@ -252,13 +327,48 @@ export async function saveDuelRunAndUpdateProfile(params: {
 
   await appendClassroomMarks(isoDate, marks);
 
-  return updateUserProfileAndFlairs({
+  // First Attempt Counts: lock Official Daily Grade once per UTC day under pf:grade:{isoDate}:{username}
+  const grKey = gradeKey(isoDate, username);
+  const existingGradeRaw = await redis.get(grKey);
+  const existingGrade = parseJsonSafe<OfficialDailyGradeRecord | null>(existingGradeRaw, null);
+
+  let officialGrade: OfficialDailyGradeRecord;
+  let officialGradeLockedNow = false;
+
+  if (existingGrade) {
+    officialGrade = existingGrade;
+  } else {
+    const twist = getDailyTwist(isoDate);
+    officialGrade = {
+      grade: computeOfficialGrade(score, opponentScore, difficulty),
+      score,
+      opponentScore,
+      difficulty,
+      twistId: twist.id,
+      completedAt: Date.now(),
+    };
+    await redis.set(grKey, JSON.stringify(officialGrade));
+    await redis.expire(grKey, TTL_GRADE_SECONDS);
+    officialGradeLockedNow = true;
+  }
+
+  const wonDuel = score > opponentScore;
+  const { profile, flairUpdate } = await updateUserProfileAndFlairs({
     isoDate,
     username,
     snoovatarUrl,
-    duelWinIncrement: score > opponentScore ? 1 : 0,
+    duelWinIncrement: wonDuel ? 1 : 0,
     duelScoreCandidate: score,
+    defeatedMidAiNow: wonDuel && difficulty === 'mid',
+    defeatedHardAiNow: wonDuel && difficulty === 'hard',
   });
+
+  return {
+    profile,
+    flairUpdate,
+    officialGrade,
+    officialGradeLockedNow,
+  };
 }
 
 export async function saveEndlessRunAndUpdateProfile(params: {
@@ -302,7 +412,7 @@ export async function saveEndlessRunAndUpdateProfile(params: {
     username,
     snoovatarUrl,
     endlessScoreCandidate: score,
-    endlessPagesCandidate: pagesCleared,
+    endlessPagesCandidate: pagesCleared > 0 ? Math.max(pagesCleared, maxPageReached) : 0,
   });
 }
 

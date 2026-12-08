@@ -1,8 +1,28 @@
-import type { DiagramDefinition, SharpenerColor, SubjectInfo } from './types';
+import type {
+  AiDifficulty,
+  AiDifficultyConfig,
+  DailyTwist,
+  DailyTwistId,
+  DiagramDefinition,
+  SharpenerColor,
+  SubjectInfo,
+} from './types';
 
 export const LOGICAL_W = 860;
 export const LOGICAL_H = 600;
 export const FIXED_DT = 1 / 60;
+
+export const PHYSICS_SUBSTEPS = 2;
+export const FRICTION_PAPER_WET = 0.984;
+export const FRICTION_PAPER_DRY = 0.925;
+export const FRICTION_DESK = 0.955;
+
+export const RESTITUTION_RULER = 0.28;
+export const RESTITUTION_ERASER = 0.92;
+
+export const SPINE_BASE_HALF_WIDTH = 18;
+export const SPINE_DEEP_HALF_WIDTH = 30;
+export const SPINE_DEEP_FACTOR = 1.85;
 
 export const BOOK = {
   x: 78,
@@ -21,9 +41,20 @@ export const LAUNCH = {
   maxX: BOOK.x + BOOK.w - 36,
   zoneTop: 454,
   maxPull: 128,
-  minPull: 16,
-  powerScale: 0.148,
+  minPull: 14,
+  powerScale: 0.35,
 } as const;
+
+export const LAUNCH_Y = LAUNCH.y;
+export const DEFAULT_SPAWN_X = BOOK.spineX;
+
+// Keep false if the human player always launches from a fixed X spot.
+// Flip to true ONLY if human players can also drag/slide their sharpener along the bottom rail.
+export const ALLOW_RAIL_SLIDE = false;
+export const LAUNCH_RAIL_MIN_X = LAUNCH.minX;
+export const LAUNCH_RAIL_MAX_X = LAUNCH.maxX;
+
+export const CANCEL_SHOT_DEADZONE_PX = 14;
 
 export const CUTTER_SIZE = {
   w: 38,
@@ -35,6 +66,82 @@ export const CUTTER_SIZE = {
  * Linear scale (~sqrt(0.55) ≈ 0.742) producing an inner 55%-area Direct Hit bullseye core.
  */
 export const DIRECT_CORE_LINEAR_RATIO = 0.742;
+
+export const AI_DIFFICULTY_ORDER: readonly AiDifficulty[] = ['easy', 'mid', 'hard'];
+
+export const AI_DIFFICULTIES: Record<AiDifficulty, AiDifficultyConfig> = {
+  easy: {
+    id: 'easy',
+    personaName: 'Front Bencher',
+    badge: '📖 EASY',
+    shortLabel: 'Front Bencher',
+    description: 'Straight shots only, wide jitter, mostly edge touches',
+    jitter: 0.085,
+    allowBankShots: false,
+    candidateBudget: 32,
+    targetHitRate: '~48%',
+  },
+  mid: {
+    id: 'mid',
+    personaName: 'Class Topper',
+    badge: '📐 MID',
+    shortLabel: 'Class Topper',
+    description: 'Moderate aim, basic rubber bank shots, balanced hits',
+    jitter: 0.045,
+    allowBankShots: true,
+    candidateBudget: 44,
+    targetHitRate: '~72%',
+  },
+  hard: {
+    id: 'hard',
+    personaName: 'Backbencher',
+    badge: '👑 HARD',
+    shortLabel: 'Backbencher',
+    description: 'Full rail + angled rubber banks, wet-paper aware, hunts Direct Hits',
+    jitter: 0.018,
+    allowBankShots: true,
+    candidateBudget: 56,
+    targetHitRate: '~90%',
+  },
+};
+
+export const DAILY_TWISTS: Record<DailyTwistId, DailyTwist> = {
+  'water-stain': {
+    id: 'water-stain',
+    rotationDay: 0,
+    title: 'Water Stain Period',
+    shortBadge: '💧 Water Stain Period',
+    rule: 'Wet paper patches spawn starting Page 3; reduced friction rewards soft flicks and rubber backstops.',
+  },
+  'angled-ruler': {
+    id: 'angled-ruler',
+    rotationDay: 1,
+    title: 'Geometry Scale Period',
+    shortBadge: '📐 Geometry Scale Period',
+    rule: 'Diagonal wooden scales and side bank rubbers appear earlier across the spread.',
+  },
+  'deep-spine': {
+    id: 'deep-spine',
+    rotationDay: 2,
+    title: 'Heavy Spine Period',
+    shortBadge: '📖 Heavy Spine Period',
+    rule: 'Center binding crease doubles in pull strength (1.85x), bending cross-page trajectories.',
+  },
+  'exam-backboard': {
+    id: 'exam-backboard',
+    rotationDay: 3,
+    title: 'Topper Exam Period',
+    shortBadge: '👑 Topper Exam Period',
+    rule: 'Scale-shield + rubber backboard puzzles dominate; Direct Hits award +3 pts instead of +2.',
+  },
+};
+
+export const DAILY_TWIST_ROTATION: readonly DailyTwistId[] = [
+  'water-stain',
+  'angled-ruler',
+  'deep-spine',
+  'exam-backboard',
+];
 
 export const SHARPENER_COLORS: SharpenerColor[] = [
   { id: 'red', name: 'Crimson', main: '#d14338', light: '#ea685d', dark: '#962921', ink: '#b9382c' },
