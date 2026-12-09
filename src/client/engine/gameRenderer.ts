@@ -470,15 +470,6 @@ export function renderGameScene(
 
   if (scene.screen === 'start') {
     drawClosedTextbookCover(ctx, scene.textbook, scene.classMonitor);
-    drawSharpener(
-      ctx,
-      264,
-      LAUNCH.y,
-      -0.1,
-      SHARPENER_COLORS[scene.p1ColorIdx],
-      false,
-      scene.p1CutterId,
-    );
     return;
   }
 

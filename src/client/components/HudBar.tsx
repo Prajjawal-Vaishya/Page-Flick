@@ -1,4 +1,4 @@
-import { AI_DIFFICULTIES } from '../../shared/constants';
+import { useEffect, useState } from 'react';
 import type { HudSnapshot } from '../engine/GameController';
 import { AvatarBadge } from './AvatarBadge';
 
@@ -7,124 +7,228 @@ interface HudBarProps {
   pocketMoney: number;
   onToggleSound: () => void;
   onOpenLeaderboard: () => void;
+  onOpenShop: () => void;
   onReturnHome: () => void;
 }
 
-export function HudBar({ hud, pocketMoney, onToggleSound, onOpenLeaderboard, onReturnHome }: HudBarProps) {
+const TOTAL_DUEL_PAGES = 10;
+
+export function HudBar({
+  hud,
+  pocketMoney,
+  onToggleSound,
+  onOpenLeaderboard,
+  onOpenShop,
+  onReturnHome,
+}: HudBarProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const hidden = hud.screen !== 'playing';
   const isEndless = hud.mode === 'endless';
-  const aiCfg = AI_DIFFICULTIES[hud.aiDifficulty];
+  const isDuel = hud.mode === 'duel';
+  const p1Label = hud.mode === 'passplay' ? 'Player 1' : 'You';
+  const aiTierLabel = isEndless
+    ? '#1 MONITOR'
+    : isDuel
+      ? hud.aiDifficulty.toUpperCase()
+      : 'LOCAL P2';
+
+  useEffect(() => {
+    if (hidden && menuOpen) {
+      setMenuOpen(false);
+    }
+  }, [hidden, menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
 
   return (
-    <header className={`hud-bar ${hidden ? 'is-hidden' : ''}`} aria-label="Game status">
-      <div className={`player-pill ${hud.activePlayer === 0 ? 'active-turn' : ''}`}>
-        <AvatarBadge snoovatarUrl={hud.p1Snoovatar} username={hud.p1Name} size={26} />
-        <span className="cutter-dot" style={{ background: hud.p1Color.main }} />
-        <div className="player-meta">
-          <span className="player-name">{hud.p1Name}</span>
-          <span className="player-turn-tag">
-            {isEndless ? (hud.bullseyeStreak >= 2 ? `🔥 ${hud.bullseyeStreak}x Core` : 'Endless') : hud.activePlayer === 0 ? 'Shooting' : ''}
-          </span>
-        </div>
-        <span className="player-score">{hud.p1Score}</span>
-      </div>
+    <>
+      {menuOpen && (
+        <div
+          className="hud-menu-backdrop"
+          aria-hidden="true"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
 
-      <div className="hud-center">
-        <div className="page-badge">
-          {isEndless ? `Page ${hud.pageNumber}` : `Page ${Math.min(hud.pageNumber, 10)} / 10`}
-        </div>
-        {isEndless ? (
-          <span className="tier-pill">{hud.tierLabel}</span>
-        ) : (
-          <div className="breeze-dots" title="Consecutive misses on this page (4 flips page)">
-            {[0, 1, 2, 3].map((idx) => (
-              <span
-                key={idx}
-                className={`breeze-dot ${idx < hud.consecutiveMisses ? 'filled' : ''}`}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      <header className={`hud-bar ${hidden ? 'is-hidden' : ''}`} aria-label="Game status">
+        <div className="hud-left-rail">
+          <div className="hud-card hud-player-card">
+            <div className={`player-pill is-p1 ${hud.activePlayer === 0 ? 'active-turn' : ''}`}>
+              <div className="player-head">
+                <AvatarBadge snoovatarUrl={hud.p1Snoovatar} username={p1Label} size={24} />
+                <span className="cutter-dot" style={{ background: hud.p1Color.main }} />
+              </div>
+              <div className="player-meta">
+                <span className="player-name">{p1Label}</span>
+                <span className="player-turn-tag">
+                  {isEndless
+                    ? hud.bullseyeStreak >= 2
+                      ? `🔥 ${hud.bullseyeStreak}x Core`
+                      : 'Endless'
+                    : hud.activePlayer === 0
+                      ? 'Your Turn'
+                      : ''}
+                </span>
+              </div>
+              <span className="player-score">{hud.p1Score}</span>
+            </div>
 
-      <div className="hud-right-group">
-        <div className={`player-pill ${!isEndless && hud.activePlayer === 1 ? 'active-turn' : ''}`}>
-          <span className="player-score">{isEndless ? (hud.p2Score > 0 ? hud.p2Score : '—') : hud.p2Score}</span>
-          <div className="player-meta" style={{ textAlign: 'right' }}>
-            <span className="player-name">{hud.p2Name}</span>
-            <span className="player-turn-tag">
-              {isEndless
-                ? '#1 Monitor'
-                : hud.mode === 'duel'
-                  ? hud.activePlayer === 1
-                    ? 'Aiming...'
-                    : aiCfg.badge
-                  : hud.activePlayer === 1
-                    ? 'Shooting'
-                    : ''}
+            <span className="hud-wallet-chip" title="Pocket Money balance">
+              🪙 {pocketMoney}
             </span>
           </div>
-          <span className="cutter-dot" style={{ background: hud.p2Color.main }} />
-          <AvatarBadge snoovatarUrl={hud.p2Snoovatar} username={hud.p2Name} size={26} />
-        </div>
 
-        <div className="hud-actions">
-          <span className="hud-coin-pill" title="Pocket Money balance">
-            🪙 {pocketMoney}
-          </span>
-          <button
-            className="icon-btn"
-            type="button"
-            title="Class Leaderboard & Flairs"
-            aria-label="Leaderboard"
-            onClick={onOpenLeaderboard}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
-              <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
-              <path d="M4 22h16" />
-              <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
-              <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
-              <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
-            </svg>
-          </button>
-
-          <button
-            className="icon-btn"
-            type="button"
-            title="Toggle Sound"
-            aria-label="Toggle Sound"
-            onClick={onToggleSound}
-          >
-            {hud.muted ? (
-              <svg viewBox="0 0 24 24">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="23" y1="9" x2="17" y2="15" />
-                <line x1="17" y1="9" x2="23" y2="15" />
-              </svg>
+          <div className="hud-card hud-page-progress">
+            <div className="page-badge">
+              {isEndless ? `Page ${hud.pageNumber}` : `Page ${Math.min(hud.pageNumber, 10)} / 10`}
+            </div>
+            {isEndless ? (
+              <span className="tier-pill">{hud.tierLabel}</span>
             ) : (
-              <svg viewBox="0 0 24 24">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              </svg>
+              <div
+                className="page-dot-matrix"
+                title={`Page ${Math.min(hud.pageNumber, 10)} of 10 • Breeze misses: ${hud.consecutiveMisses}/4`}
+              >
+                {Array.from({ length: TOTAL_DUEL_PAGES }, (_, idx) => {
+                  const outcome = hud.pageOutcomes[idx];
+                  const isCurrent = idx === hud.pageNumber - 1;
+                  const stateClass = outcome
+                    ? `dot-${outcome}`
+                    : isCurrent
+                      ? 'dot-current'
+                      : 'dot-pending';
+                  return <span key={idx} className={`matrix-dot ${stateClass}`} />;
+                })}
+              </div>
             )}
-          </button>
-
-          <button
-            className="icon-btn"
-            type="button"
-            title="Back to Textbook Cover"
-            aria-label="Back to Cover"
-            onClick={onReturnHome}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M3 10.5L12 3l9 7.5" />
-              <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
-            </svg>
-          </button>
+          </div>
         </div>
-      </div>
-    </header>
+
+        <div className="hud-right-rail">
+          <div className="hud-card hud-opp-card">
+            <div
+              className={`player-pill is-p2 ${!isEndless && hud.activePlayer === 1 ? 'active-turn' : ''}`}
+            >
+              <span className="player-score">
+                {isEndless ? (hud.p2Score > 0 ? hud.p2Score : '—') : hud.p2Score}
+              </span>
+              <div className="player-meta">
+                <span className="player-name opp-wrap-name">{hud.p2Name}</span>
+                <div className="opp-sub-row">
+                  <span className={`hud-tier-badge tier-${isDuel ? hud.aiDifficulty : 'neutral'}`}>
+                    {aiTierLabel}
+                  </span>
+                  {!isEndless && hud.activePlayer === 1 && (
+                    <span className="player-turn-tag">
+                      {isDuel ? 'Aiming' : 'Shooting'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="player-head">
+                <span className="cutter-dot" style={{ background: hud.p2Color.main }} />
+                <AvatarBadge snoovatarUrl={hud.p2Snoovatar} username={hud.p2Name} size={24} />
+              </div>
+            </div>
+          </div>
+
+          <div className="hud-menu-anchor">
+            <button
+              type="button"
+              className={`hud-card hud-hamburger-btn ${menuOpen ? 'is-open' : ''}`}
+              aria-label="Open game menu"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <svg className="hamburger-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="4" y1="6.5" x2="20" y2="6.5" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17.5" x2="20" y2="17.5" />
+              </svg>
+              <span className="hamburger-label">Menu</span>
+              {hud.muted && <span className="hamburger-mute-dot" title="Audio muted" />}
+            </button>
+
+            {menuOpen && (
+              <div className="hud-popover-menu" role="menu" aria-label="Game menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-popover-item is-shop"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenShop();
+                  }}
+                >
+                  <span className="popover-item-left">
+                    <span aria-hidden="true">✏️</span>
+                    <span>Cutter Shop</span>
+                  </span>
+                  <span className="popover-badge is-coin">🪙 {pocketMoney}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-popover-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenLeaderboard();
+                  }}
+                >
+                  <span className="popover-item-left">
+                    <span aria-hidden="true">🏆</span>
+                    <span>Today&apos;s Class Roll</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-popover-item"
+                  onClick={onToggleSound}
+                >
+                  <span className="popover-item-left">
+                    <span aria-hidden="true">{hud.muted ? '🔇' : '🔊'}</span>
+                    <span>Audio</span>
+                  </span>
+                  <span className={`popover-badge ${hud.muted ? 'is-muted' : 'is-on'}`}>
+                    {hud.muted ? 'MUTED' : 'ON'}
+                  </span>
+                </button>
+
+                <div className="hud-popover-divider" role="separator" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-popover-item is-danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReturnHome();
+                  }}
+                >
+                  <span className="popover-item-left">
+                    <span aria-hidden="true">📖</span>
+                    <span>Main Menu</span>
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+    </>
   );
 }

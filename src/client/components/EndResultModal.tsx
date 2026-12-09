@@ -37,7 +37,7 @@ interface EndResultModalProps {
   onPostComment: (text: string) => Promise<SubmitCommentResponse>;
   onCopyFallback: (text: string) => Promise<void>;
   onRematch: () => void;
-  onSwitchMode: (mode: GameMode) => void;
+  onMainMenu: () => void;
   onOpenLeaderboard: () => void;
   onOpenShop: () => void;
 }
@@ -58,7 +58,7 @@ export function EndResultModal({
   onPostComment,
   onCopyFallback,
   onRematch,
-  onSwitchMode,
+  onMainMenu,
   onOpenLeaderboard,
   onOpenShop,
 }: EndResultModalProps) {
@@ -147,7 +147,7 @@ export function EndResultModal({
   };
 
   const displayGrade = officialGrade?.grade ?? computed.runGrade;
-  const subDisplay = subredditName ? `r/${subredditName}` : 'r/YourSubreddit';
+  const subDisplay = subredditName ? `r/${subredditName}` : 'r/page_flick_dev';
   const coinBreakdownParts: string[] = [];
   if (coinsEarned) {
     if (coinsEarned.pointsCoins > 0) coinBreakdownParts.push(`Score +${coinsEarned.pointsCoins}`);
@@ -160,6 +160,7 @@ export function EndResultModal({
       coinBreakdownParts.push(`Match +${coinsEarned.participationCoins}`);
     }
   }
+  const coinTooltip = coinBreakdownParts.length > 0 ? coinBreakdownParts.join(' • ') : 'Pocket Money balance';
 
   return (
     <section className="overlay" aria-label="Match Results">
@@ -173,55 +174,29 @@ export function EndResultModal({
                 {officialGradeLockedNow ? ' • Locked!' : officialGrade ? ' • Today' : ''}
               </div>
             )}
+            <div className="coins-stamp-pill" title={coinTooltip}>
+              {coinsEarned
+                ? `+${coinsEarned.total} 🪙 (${profile.pocketMoney} 🪙)`
+                : `🪙 ${profile.pocketMoney}`}
+            </div>
+            {flairAward && flairAward.newlyUnlocked.length > 0 && (
+              <div
+                className="flair-stamp-pill"
+                title={
+                  flairAward.appliedToSubreddit
+                    ? `Auto-applied to ${profile.displayName} in this subreddit`
+                    : 'Saved to your Class Locker'
+                }
+              >
+                🎉 {flairAward.newlyUnlocked.map((f) => f.text).join(' • ')}
+              </div>
+            )}
           </div>
           <h2 className="result-headline">{computed.headline}</h2>
           <p className="result-sub">
             {textbook.dailyTwist.title} • {textbook.subject.name} • {textbook.dateInfo.shortDate}
           </p>
         </div>
-
-        {/* Pocket Money Earned Strip */}
-        {coinsEarned ? (
-          <div className="coins-earned-strip">
-            <div className="coins-earned-top">
-              <span className="coins-earned-main">
-                +{coinsEarned.total} 🪙 Pocket Money
-              </span>
-              <span className="coins-earned-sub">
-                Balance: <strong>{profile.pocketMoney} 🪙</strong>
-              </span>
-            </div>
-            {coinBreakdownParts.length > 0 && (
-              <div className="coins-earned-breakdown">
-                {coinBreakdownParts.join(' • ')}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="coins-earned-strip">
-            <div className="coins-earned-top">
-              <span className="coins-earned-main">🪙 Tallying Pocket Money...</span>
-              <span className="coins-earned-sub">
-                Balance: <strong>{profile.pocketMoney} 🪙</strong>
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Auto-Awarded Subreddit Flair Celebration */}
-        {flairAward && flairAward.newlyUnlocked.length > 0 && (
-          <div className="flair-unlock-banner">
-            <span className="flair-unlock-title">
-              🎉 Subreddit Flair Unlocked:{' '}
-              {flairAward.newlyUnlocked.map((f) => f.text).join(' • ')}
-            </span>
-            <span className="flair-unlock-sub">
-              {flairAward.appliedToSubreddit
-                ? `Auto-applied to ${profile.displayName} in this subreddit!`
-                : 'Saved to your Class Locker'}
-            </span>
-          </div>
-        )}
 
         {computed.isEndless ? (
           <div className="endless-summary-grid">
@@ -256,9 +231,12 @@ export function EndResultModal({
             <div className="score-col">
               <div className="score-col-user">
                 <AvatarBadge snoovatarUrl={summary.p2Snoovatar} username={summary.p2Name} size={24} />
-                <span className="score-col-name">
-                  {computed.isDuel ? `${summary.p2Name} (${computed.aiCfg.badge})` : summary.p2Name}
-                </span>
+                <span className="score-col-name">{summary.p2Name}</span>
+                {computed.isDuel && (
+                  <span className={`opp-tier-pill tier-${summary.aiDifficulty}`}>
+                    {summary.aiDifficulty.toUpperCase()}
+                  </span>
+                )}
               </div>
               <span className="score-col-val">{summary.p2Score}</span>
               <span className="score-col-detail">
@@ -373,16 +351,10 @@ export function EndResultModal({
 
           <div className="btn-row">
             <button className="tactile-btn btn-primary" type="button" onClick={onRematch}>
-              Play Again
+              ↻ Play Again
             </button>
-            <button
-              className="tactile-btn btn-secondary"
-              type="button"
-              onClick={() =>
-                onSwitchMode(summary.mode === 'endless' ? 'duel' : 'endless')
-              }
-            >
-              {summary.mode === 'endless' ? 'Try Daily Duel' : 'Try Endless Exam'}
+            <button className="tactile-btn btn-secondary" type="button" onClick={onMainMenu}>
+              📖 Main Menu
             </button>
           </div>
 

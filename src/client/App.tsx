@@ -62,7 +62,6 @@ export function App() {
   const controllerRef = useRef<GameController | null>(null);
 
   const [screen, setScreen] = useState<'start' | 'playing' | 'end'>('start');
-  const [selectedColorIdx, setSelectedColorIdx] = useState(0);
   const [selectedDifficulty, setSelectedDifficulty] = useState<AiDifficulty>('mid');
   const [isRedditConnected, setIsRedditConnected] = useState(false);
   const [subredditName, setSubredditName] = useState<string | null>(null);
@@ -109,6 +108,7 @@ export function App() {
     twistBadge: getDailyTwist(INITIAL_DATE.isoDate).shortBadge,
     consecutiveMisses: 0,
     bullseyeStreak: 0,
+    pageOutcomes: [],
     muted: false,
   });
 
@@ -138,7 +138,7 @@ export function App() {
           score: summary.p1Score,
           opponentScore: summary.p2Score,
           difficulty: summary.aiDifficulty,
-          colorIdx: selectedColorIdx,
+          colorIdx: 0,
           shots: summary.recordedShots,
           marks: summary.recordedMarks,
         });
@@ -170,7 +170,7 @@ export function App() {
         setCoinsEarned(res.coinsEarned ?? null);
       }
     },
-    [selectedColorIdx],
+    [],
   );
 
   const handleMatchEndRef = useRef(handleMatchEnd);
@@ -223,12 +223,6 @@ export function App() {
       controllerRef.current = null;
     };
   }, []);
-
-  const handleSelectColor = (idx: number) => {
-    setSelectedColorIdx(idx);
-    controllerRef.current?.sound.unlock();
-    controllerRef.current?.setP1ColorIndex(idx);
-  };
 
   const handleSelectDifficulty = (diff: AiDifficulty) => {
     setSelectedDifficulty(diff);
@@ -373,12 +367,13 @@ export function App() {
   const textbook = controllerRef.current?.textbook ?? INITIAL_TEXTBOOK;
 
   return (
-    <div className="game-shell">
+    <div className={`game-shell ${screen === 'playing' ? 'is-playing' : ''}`}>
       <HudBar
         hud={hud}
         pocketMoney={profile.pocketMoney}
         onToggleSound={() => controllerRef.current?.toggleMute()}
         onOpenLeaderboard={() => void handleOpenLeaderboard()}
+        onOpenShop={() => setShopOpen(true)}
         onReturnHome={handleReturnHome}
       />
 
@@ -407,10 +402,11 @@ export function App() {
         classMonitor={classMonitor}
         officialGrade={officialGrade}
         activePlayersToday={activePlayersToday}
-        selectedColorIdx={selectedColorIdx}
         selectedDifficulty={selectedDifficulty}
-        onSelectColor={handleSelectColor}
+        shopSubmitting={shopSubmitting}
         onSelectDifficulty={handleSelectDifficulty}
+        onBuyCutter={(id) => void handleBuyCutter(id)}
+        onEquipCutter={(id) => void handleEquipCutter(id)}
         onStartMode={handleStartMode}
         onOpenLeaderboard={() => void handleOpenLeaderboard()}
         onOpenShop={() => setShopOpen(true)}
@@ -451,7 +447,7 @@ export function App() {
           onPostComment={handlePostComment}
           onCopyFallback={handleCopyFallback}
           onRematch={() => handleStartMode(matchSummary?.mode ?? 'duel')}
-          onSwitchMode={(nextMode) => handleStartMode(nextMode)}
+          onMainMenu={handleReturnHome}
           onOpenLeaderboard={() => void handleOpenLeaderboard()}
           onOpenShop={() => setShopOpen(true)}
         />
@@ -462,6 +458,9 @@ export function App() {
         classMonitor={classMonitor}
         entries={leaderboard}
         profile={profile}
+        shopSubmitting={shopSubmitting}
+        onBuyCutter={(id) => void handleBuyCutter(id)}
+        onEquipCutter={(id) => void handleEquipCutter(id)}
         onClose={() => setLeaderboardOpen(false)}
       />
 

@@ -83,6 +83,7 @@ export interface HudSnapshot {
   twistBadge: string;
   consecutiveMisses: number;
   bullseyeStreak: number;
+  pageOutcomes: PageOutcome[];
   muted: boolean;
 }
 
@@ -342,6 +343,10 @@ export class GameController {
     }
   }
 
+  public get isCoverOpen(): boolean {
+    return this.screen === 'start';
+  }
+
   public setP1ColorIndex(idx: number): void {
     this.p1ColorIdx = idx;
     this.p2ColorIdx = (idx + 1) % SHARPENER_COLORS.length;
@@ -597,6 +602,7 @@ export class GameController {
       twistBadge: this.textbook.dailyTwist.shortBadge,
       consecutiveMisses: this.consecutiveMisses,
       bullseyeStreak: this.endlessBullseyeStreak,
+      pageOutcomes: [...this.pageOutcomes],
       muted: this.sound.muted,
     });
   }
@@ -1015,12 +1021,19 @@ export class GameController {
     }
 
     const currentPage = this.getPage(this.pageIndex);
-    if (this.screen !== 'start' && this.phase !== 'flipping') {
+    if (!this.isCoverOpen && this.phase !== 'flipping') {
       this.ensurePageCache(currentPage);
     }
 
+    this.render(currentPage);
+
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  private render(currentPage: TextbookPage): void {
+    // Hide the launch sharpener whenever isCoverOpen (screen === 'start') is true
     renderGameScene(this.ctx, this.deskCacheCanvas, this.pageCacheCanvas, {
-      screen: this.screen,
+      screen: this.isCoverOpen ? 'start' : this.screen,
       mode: this.mode,
       phase: this.phase,
       textbook: this.textbook,
@@ -1043,9 +1056,7 @@ export class GameController {
       sessionMarksByPage: this.sessionMarksByPage,
       stampsByPage: this.stampsByPage,
     });
-
-    this.rafId = requestAnimationFrame(this.loop);
-  };
+  }
 
   private onVisibilityChange = (): void => {
     if (this.destroyed) return;

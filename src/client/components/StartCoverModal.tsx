@@ -1,19 +1,27 @@
 import {
   AI_DIFFICULTIES,
   AI_DIFFICULTY_ORDER,
-  SHARPENER_COLORS,
 } from '../../shared/constants';
-import { getCutterById } from '../../shared/economy';
+import { CUTTER_CATALOG, getCutterById } from '../../shared/economy';
 import { FLAIR_DEFINITIONS } from '../../shared/flairs';
 import type {
   AiDifficulty,
   ClassMonitorInfo,
+  CutterId,
   GameMode,
   OfficialDailyGradeRecord,
   PlayerProfile,
   TextbookData,
 } from '../../shared/types';
 import { AvatarBadge } from './AvatarBadge';
+import { CutterCanvasThumb } from './CutterShopGrid';
+
+const SHORT_CUTTER_NAMES: Record<CutterId, string> = {
+  classic: 'Classic',
+  brass: 'Brass',
+  'neon-cyan': 'Acrylic',
+  'gold-crown': 'Gold',
+};
 
 interface StartCoverModalProps {
   visible: boolean;
@@ -22,10 +30,11 @@ interface StartCoverModalProps {
   classMonitor: ClassMonitorInfo | null;
   officialGrade: OfficialDailyGradeRecord | null;
   activePlayersToday: number;
-  selectedColorIdx: number;
   selectedDifficulty: AiDifficulty;
-  onSelectColor: (idx: number) => void;
+  shopSubmitting: boolean;
   onSelectDifficulty: (diff: AiDifficulty) => void;
+  onBuyCutter: (cutterId: CutterId) => void;
+  onEquipCutter: (cutterId: CutterId) => void;
   onStartMode: (mode: GameMode) => void;
   onOpenLeaderboard: () => void;
   onOpenShop: () => void;
@@ -38,10 +47,11 @@ export function StartCoverModal({
   classMonitor,
   officialGrade,
   activePlayersToday,
-  selectedColorIdx,
   selectedDifficulty,
-  onSelectColor,
+  shopSubmitting,
   onSelectDifficulty,
+  onBuyCutter,
+  onEquipCutter,
   onStartMode,
   onOpenLeaderboard,
   onOpenShop,
@@ -53,44 +63,61 @@ export function StartCoverModal({
   return (
     <section className={`overlay start-overlay ${visible ? '' : 'hidden'}`} aria-label="Start Menu">
       <div className="notebook-card start-card">
-        <div className="start-top-row">
-          <div className="edition-pill">
-            Page Flick #{textbook.dateInfo.editionNumber} • {textbook.dailyTwist.title}
+        {/* Unified Top Player Bar: Identity, Official Grade, Streak, Endless Best, Coins & Ranks */}
+        <div className="start-player-bar">
+          <div className="start-player-id">
+            <AvatarBadge
+              snoovatarUrl={currentUser.snoovatarUrl}
+              username={currentUser.displayName}
+              size={28}
+            />
+            <div className="start-player-meta">
+              <div className="start-player-name-row">
+                <strong>{currentUser.displayName}</strong>
+                {officialGrade && (
+                  <span
+                    className="start-grade-chip"
+                    title={`Official Grade Locked: ${officialGrade.score}–${officialGrade.opponentScore} vs ${AI_DIFFICULTIES[officialGrade.difficulty].personaName}`}
+                  >
+                    Grade {officialGrade.grade}
+                  </span>
+                )}
+                {activeFlair && <span className="start-flair-chip">{activeFlair.text}</span>}
+              </div>
+              <span className="start-player-stats">
+                🔥 {currentUser.currentStreak}d • Endless:{' '}
+                <strong>
+                  {currentUser.bestEndlessPage > 0 ? `Pg ${currentUser.bestEndlessPage}` : '—'}
+                </strong>{' '}
+                • {activePlayersToday} in class
+              </span>
+            </div>
           </div>
+
           <div className="start-top-actions">
             <button
               type="button"
               className="mini-pill-btn pocket-btn"
               onClick={onOpenShop}
-              title="Open Pencil Cutter Shop"
+              title="Open Pocket Money Armory"
             >
-              🪙 {currentUser.pocketMoney} • Shop
+              🪙 {currentUser.pocketMoney}
             </button>
             <button
               type="button"
               className="mini-pill-btn"
               onClick={onOpenLeaderboard}
-              title="View Daily Leaderboard & Flairs"
+              title="View Daily Leaderboard, Flairs & Shop"
             >
               🏆 Ranks
             </button>
           </div>
         </div>
 
-        <p className="twist-oneliner">{textbook.dailyTwist.rule}</p>
-
-        {officialGrade && (
-          <div className="official-grade-card">
-            <span className="official-grade-stamp">Grade: {officialGrade.grade}</span>
-            <div className="official-grade-meta">
-              <strong>Today&apos;s Official Grade Locked</strong>
-              <span>
-                {officialGrade.score}–{officialGrade.opponentScore} vs{' '}
-                {AI_DIFFICULTIES[officialGrade.difficulty].personaName} • Practice replays open!
-              </span>
-            </div>
-          </div>
-        )}
+        {/* Compact Blue-Accented Period Twist Rule */}
+        <p className="twist-callout">
+          <strong>{textbook.dailyTwist.title}:</strong> {textbook.dailyTwist.rule}
+        </p>
 
         <div className="cover-monitor-banner">
           <span className="cover-monitor-tag">TODAY&apos;S CLASS MONITOR</span>
@@ -105,16 +132,6 @@ export function StartCoverModal({
               <strong>Vacant</strong> — Claim #1 in Endless!
             </span>
           )}
-        </div>
-
-        <div className="player-greeting-row">
-          <AvatarBadge snoovatarUrl={currentUser.snoovatarUrl} username={currentUser.displayName} size={28} />
-          <div className="player-greeting-meta">
-            <strong>{currentUser.displayName}</strong>
-            <span>
-              {activeFlair ? activeFlair.text : 'New to class'} • {activePlayersToday} in class today
-            </span>
-          </div>
         </div>
 
         <div className="section-label">
@@ -142,41 +159,54 @@ export function StartCoverModal({
           })}
         </div>
 
+        {/* Direct 4-Tile Pencil Cutter Unlock & Equip Picker */}
         <div className="section-label">
-          <span>Cutter: {equippedCutter.name}</span>
-          <button type="button" className="text-inline-btn" onClick={onOpenShop}>
-            Shop Cutters →
-          </button>
+          <span>Pencil Cutter</span>
+          <span className="equipped-cutter-name">{equippedCutter.name}</span>
         </div>
 
-        {equippedCutter.id === 'classic' ? (
-          <div className="color-picker-row">
-            {SHARPENER_COLORS.map((col, idx) => (
+        <div className="cutter-picker-row">
+          {CUTTER_CATALOG.map((item) => {
+            const owned = currentUser.unlockedCutters.includes(item.id);
+            const equipped = currentUser.equippedCutterId === item.id;
+            const canAfford = currentUser.pocketMoney >= item.cost;
+
+            return (
               <button
-                key={col.id}
+                key={item.id}
                 type="button"
-                className={`color-choice ${idx === selectedColorIdx ? 'selected' : ''}`}
-                onClick={() => onSelectColor(idx)}
+                disabled={shopSubmitting}
+                title={
+                  equipped
+                    ? `${item.name} (Equipped)`
+                    : owned
+                      ? `Equip ${item.name}`
+                      : `Unlock ${item.name} for ${item.cost} 🪙`
+                }
+                className={`cutter-tile ${equipped ? 'selected' : owned ? 'owned' : canAfford ? 'unlockable' : 'locked'}`}
+                onClick={() => {
+                  if (equipped) return;
+                  if (owned) {
+                    onEquipCutter(item.id);
+                  } else {
+                    onBuyCutter(item.id);
+                  }
+                }}
               >
-                <span
-                  className="mini-cutter-preview"
-                  style={{ background: `linear-gradient(180deg, ${col.light}, ${col.main})` }}
+                <span className={`cutter-tile-badge ${equipped ? 'is-equipped' : owned ? 'is-owned' : 'is-cost'}`}>
+                  {equipped || owned ? '✓' : `${item.cost}🪙`}
+                </span>
+                <CutterCanvasThumb
+                  cutterId={item.id}
+                  width={46}
+                  height={26}
+                  className="cutter-tile-canvas"
                 />
-                <span className="color-name">{col.name}</span>
+                <span className="cutter-tile-label">{SHORT_CUTTER_NAMES[item.id]}</span>
               </button>
-            ))}
-          </div>
-        ) : (
-          <div className="equipped-cutter-strip" onClick={onOpenShop} role="button" tabIndex={0}>
-            <span
-              className="mini-cutter-preview"
-              style={{
-                background: `linear-gradient(180deg, ${equippedCutter.bodyLight}, ${equippedCutter.bodyMain})`,
-              }}
-            />
-            <span className="equipped-cutter-desc">{equippedCutter.description}</span>
-          </div>
-        )}
+            );
+          })}
+        </div>
 
         <div className="btn-stack">
           <button
@@ -192,31 +222,22 @@ export function StartCoverModal({
 
           <div className="btn-row">
             <button
-              className="tactile-btn btn-endless"
+              className="tactile-btn btn-endless btn-mode-dual"
               type="button"
               onClick={() => onStartMode('endless')}
             >
-              <span>Endless Exam</span>
-              <span className="btn-subtext">• Sudden Death</span>
+              <span className="mode-title">Endless Exam</span>
+              <span className="mode-sub">1 Extra Chance</span>
             </button>
             <button
-              className="tactile-btn btn-secondary"
+              className="tactile-btn btn-secondary btn-mode-dual"
               type="button"
               onClick={() => onStartMode('passplay')}
             >
-              <span>Pass &amp; Play</span>
-              <span className="btn-subtext">• Local 2P</span>
+              <span className="mode-title">Pass &amp; Play</span>
+              <span className="mode-sub">Local 2-Player</span>
             </button>
           </div>
-        </div>
-
-        <div className="streak-foot">
-          <span>
-            Streak: <strong>{currentUser.currentStreak} {currentUser.currentStreak === 1 ? 'day' : 'days'}</strong>
-          </span>
-          <span>
-            Endless Best: <strong>{currentUser.bestEndlessPage > 0 ? `Pg ${currentUser.bestEndlessPage}` : '—'}</strong>
-          </span>
         </div>
       </div>
     </section>

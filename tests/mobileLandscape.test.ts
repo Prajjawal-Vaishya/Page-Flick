@@ -32,6 +32,20 @@ describe('Forced Mobile Landscape Utilities', () => {
       expect(result.cssWidth).toBe(Math.floor(340 * (LOGICAL_W / LOGICAL_H)));
       expect(fakeCanvas.width).toBe(result.cssWidth * 2);
       expect(fakeCanvas.height).toBe(result.cssHeight * 2);
+      const sidebarResult = resizeCanvasToContainer(
+        fakeCanvas,
+        { clientWidth: 622, clientHeight: 385 } as unknown as HTMLElement,
+      );
+      const topBarResult = resizeCanvasToContainer(
+        fakeCanvas,
+        { clientWidth: 852, clientHeight: 335 } as unknown as HTMLElement,
+      );
+      expect(sidebarResult.cssHeight).toBe(385);
+      expect(topBarResult.cssHeight).toBe(335);
+      const areaGain =
+        (sidebarResult.cssWidth * sidebarResult.cssHeight) /
+        (topBarResult.cssWidth * topBarResult.cssHeight);
+      expect(areaGain).toBeGreaterThan(1.3);
     } finally {
       Object.defineProperty(globalThis, 'window', {
         value: prevWindow,

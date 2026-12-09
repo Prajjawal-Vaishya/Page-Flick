@@ -1,12 +1,21 @@
 import { ORDERED_FLAIRS } from '../../shared/flairs';
-import type { ClassMonitorInfo, EndlessLeaderboardEntry, PlayerProfile } from '../../shared/types';
+import type {
+  ClassMonitorInfo,
+  CutterId,
+  EndlessLeaderboardEntry,
+  PlayerProfile,
+} from '../../shared/types';
 import { AvatarBadge } from './AvatarBadge';
+import { CutterShopGrid } from './CutterShopGrid';
 
 interface LeaderboardModalProps {
   open: boolean;
   classMonitor: ClassMonitorInfo | null;
   entries: EndlessLeaderboardEntry[];
   profile: PlayerProfile;
+  shopSubmitting: boolean;
+  onBuyCutter: (cutterId: CutterId) => void;
+  onEquipCutter: (cutterId: CutterId) => void;
   onClose: () => void;
 }
 
@@ -15,6 +24,9 @@ export function LeaderboardModal({
   classMonitor,
   entries,
   profile,
+  shopSubmitting,
+  onBuyCutter,
+  onEquipCutter,
   onClose,
 }: LeaderboardModalProps) {
   if (!open) return null;
@@ -31,14 +43,19 @@ export function LeaderboardModal({
               Today&apos;s Class Roll
             </h2>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="Close leaderboard"
-          >
-            ✕
-          </button>
+          <div className="shop-header-right">
+            <span className="pocket-money-pill" title="Pocket Money balance">
+              🪙 {profile.pocketMoney}
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label="Close leaderboard"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="monitor-highlight-card">
@@ -108,6 +125,18 @@ export function LeaderboardModal({
             );
           })}
         </div>
+
+        <div className="section-label" style={{ marginTop: 14 }}>
+          <span>Pencil Cutter Shop</span>
+          <span className="pocket-money-pill">🪙 {profile.pocketMoney}</span>
+        </div>
+
+        <CutterShopGrid
+          profile={profile}
+          submitting={shopSubmitting}
+          onBuyCutter={onBuyCutter}
+          onEquipCutter={onEquipCutter}
+        />
       </div>
     </section>
   );
